@@ -302,6 +302,11 @@ public class TicketMailService {
             html.append("<p>Hi ").append(esc(o.getCustomerName())).append(", here ").append(live.size() > 1 ? "are your tickets" : "is your ticket")
                     .append(". There ").append(live.size() == 1 ? "is 1 seat" : "are ").append(live.size() == 1 ? "" : String.valueOf(live.size()) + " seats")
                     .append(" booked in this order. Show the QR code at the gate. Each code works for one entry.</p>");
+            var sectionIds = live.stream().filter(t -> t.getSeatLabel() != null)
+                    .map(Ticket::getTicketTypeId).collect(java.util.stream.Collectors.toSet());
+            var sections = new java.util.HashMap<Long,String>();
+            if (!sectionIds.isEmpty()) for (Object[] row : tickets.sectionNames(sectionIds))
+                sections.put((Long) row[0], (String) row[1]);
             List<byte[]> images = new ArrayList<>();
             for (int i = 0; i < live.size(); i++) {
                 Ticket t = live.get(i);
@@ -311,6 +316,7 @@ public class TicketMailService {
                 String link = baseUrl + "/ticket/" + t.getPublicId() + "#access=" + URLEncoder.encode(accessTokens.issue(t.getPublicId()), StandardCharsets.UTF_8);
                 html.append("<div style=\"border:1px solid #e5dfd7;border-radius:14px;padding:16px;margin:14px 0;text-align:center\">")
                         .append("<div style=\"font-weight:700\">Ticket ").append(esc(t.getTicketNumber())).append("</div>")
+                        .append(t.getSeatLabel() == null ? "" : "<div>" + esc(sections.get(t.getTicketTypeId())) + " · Seat " + esc(t.getSeatLabel()) + "</div>")
                         .append("<img src=\"cid:").append(cid).append("\" alt=\"Entry QR code\" width=\"220\" height=\"220\" style=\"margin:10px auto;display:block\"/>")
                         .append("<a href=\"").append(esc(link)).append("\">Open ticket page</a></div>");
             }

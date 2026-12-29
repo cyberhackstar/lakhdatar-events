@@ -1,3 +1,4 @@
+import type { CartLine } from '../core/api/api.models';
 import { Injectable } from '@angular/core';
 import { CheckoutResponse, EventView, VerifyResponse } from '../core/api/api.models';
 
@@ -25,15 +26,17 @@ export class BookingStoreService {
     } catch { return null; }
   }
 
-  setCart(cart: Array<{ ticketTypeId: string; quantity: number }>): void {
+  setCart(cart: CartLine[]): void {
     try { sessionStorage.setItem(this.cartKey, JSON.stringify(cart)); } catch { /* session storage is optional */ }
   }
 
-  getCart(): Array<{ ticketTypeId: string; quantity: number }> {
+  getCart(): CartLine[] {
     try {
       const value = JSON.parse(sessionStorage.getItem(this.cartKey) || '[]');
       if (!Array.isArray(value)) return [];
-      return value.filter((x: any) => typeof x?.ticketTypeId === 'string' && Number.isInteger(x?.quantity) && x.quantity > 0);
+      return value.filter((x: any) => typeof x?.ticketTypeId === 'string' && Number.isInteger(x?.quantity) && x.quantity > 0 &&
+        (x.seats == null || (Array.isArray(x.seats) && x.seats.length === x.quantity &&
+          x.seats.every((seat: unknown) => typeof seat === 'string' && /^[A-Z][1-9][0-9]?$/.test(seat)))));
     } catch { return []; }
   }
 

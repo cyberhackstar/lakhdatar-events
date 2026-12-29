@@ -1,3 +1,4 @@
+import type { CartLine } from './api.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { API_BASE_URL } from './api.tokens';
@@ -54,6 +55,10 @@ export class ApiService {
   upcomingEvents(page = 0, size = 12) { return this.http.get<PageView<EventCard>>(`${this.base}/public/events/upcoming`, { params: { page, size } }); }
   eventFacets() { return this.http.get<Facets>(`${this.base}/public/events/facets`); }
 
+  occupiedSeats(id: string) {
+    return this.http.get<string[]>(`${this.base}/public/seating/${encodeURIComponent(id)}`);
+  }
+
   event(slug: string) { return this.http.get<EventView>(`${this.base}/public/events/${encodeURIComponent(slug)}`); }
 
   checkout(body: {
@@ -62,7 +67,7 @@ export class ApiService {
     customerEmail: string;
     customerPhone?: string;
     idempotencyKey: string;
-    items: Array<{ ticketTypeId: string; quantity: number }>;
+    items: CartLine[];
   }) { return this.http.post<CheckoutResponse>(`${this.base}/public/checkout`, body); }
 
   verifyPayment(body: { providerOrderId: string; providerPaymentId?: string; providerSignature?: string }) {

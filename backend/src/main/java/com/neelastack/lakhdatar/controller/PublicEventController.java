@@ -31,6 +31,10 @@ public class PublicEventController {
  public ResponseEntity<List<PublicEventService.EventCard>> trending(@RequestParam(required=false) @Size(max=120) String city) {
   return ResponseEntity.ok().cacheControl(PUBLIC_SHORT).body(events.trending(city));
  }
+ @GetMapping("/seating/{ticketTypeId}")
+ public ResponseEntity<Set<String>> seats(@PathVariable UUID ticketTypeId) {
+  return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(events.occupiedSeats(ticketTypeId));
+ }
  @GetMapping("/events/facets") public ResponseEntity<PublicEventService.Facets> facets(){return ResponseEntity.ok().cacheControl(PUBLIC_SHORT).body(events.facets());}
  @GetMapping("/events/{slug}") public ResponseEntity<PublicEventService.EventView> event(@PathVariable @Size(max=100) String slug){return ResponseEntity.ok().cacheControl(CacheControl.maxAge(java.time.Duration.ofSeconds(10)).cachePublic()).body(events.getBySlug(slug));}
  public record RecoverBody(@NotBlank @Size(max=255) String orderNumber,@NotBlank @Email @Size(max=255) String email){}

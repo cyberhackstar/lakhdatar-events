@@ -39,7 +39,12 @@ public class EventManagementService {
     private final EventNotificationService eventNotifications;
 
     public record CreateTicketType(String name, String description, long priceMinorUnits, int totalQuantity,
-                                   int minPerOrder, int maxPerOrder, Instant saleStartsAt, Instant saleEndsAt) {}
+                                   int minPerOrder, int maxPerOrder, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow) {
+        public CreateTicketType(String name, String description, long priceMinorUnits, int totalQuantity,
+                                int minPerOrder, int maxPerOrder, Instant saleStartsAt, Instant saleEndsAt) {
+            this(name, description, priceMinorUnits, totalQuantity, minPerOrder, maxPerOrder, saleStartsAt, saleEndsAt, null);
+        }
+    }
     public record CreateEventRequest(String organizerSlug, String slug, String name, String description, Instant startsAt,
                                      Instant endsAt, Integer capacity, String venueName, String venueAddress, String city,
                                      String organizerLogoUrl, String eventLogoUrl, String eventBannerUrl, String brandingMode,
@@ -62,7 +67,7 @@ public class EventManagementService {
     public record TicketTypeCreated(UUID id, String name) {}
     public record AdminTicketView(UUID id, String name, String description, long priceMinorUnits, String currency,
                                   int totalQuantity, int soldQuantity, int reservedQuantity, int availableQuantity,
-                                  int minPerOrder, int maxPerOrder, String status, Instant saleStartsAt, Instant saleEndsAt) {}
+                                  int minPerOrder, int maxPerOrder, String status, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow) {}
     public record PublishReadinessView(boolean ready, List<String> blockers, List<String> warnings) {}
     public record AdminEventView(UUID id, String slug, String name, String shortDescription, String description,
                                  String category, Instant startsAt, Instant endsAt, Integer capacity, String timezone,
@@ -172,6 +177,7 @@ public class EventManagementService {
             t.setPriceMinorUnits(x.priceMinorUnits()); t.setCurrency("INR"); t.setTotalQuantity(x.totalQuantity());
             t.setMinPerOrder(min); t.setMaxPerOrder(max);
             t.setSaleStartsAt(x.saleStartsAt()); t.setSaleEndsAt(x.saleEndsAt()); t.setStatus(Enums.TicketTypeStatus.ACTIVE);
+            SeatPlan.configure(t, x.seatsPerRow());
             ticketTypes.save(t); ticketCapacity = Math.addExact(ticketCapacity, x.totalQuantity());
         }
         if (e.getCapacity() != null && ticketCapacity > e.getCapacity())
@@ -192,7 +198,7 @@ public class EventManagementService {
                 .map(t -> new AdminTicketView(t.getPublicId(), t.getName(), t.getDescription(), t.getPriceMinorUnits(),
                         t.getCurrency(), t.getTotalQuantity(), t.getSoldQuantity(), t.getReservedQuantity(),
                         Math.max(0, t.availableQuantity()), t.getMinPerOrder(), t.getMaxPerOrder(),
-                        t.getStatus().name(), t.getSaleStartsAt(), t.getSaleEndsAt())).toList();
+                        t.getStatus().name(), t.getSaleStartsAt(), t.getSaleEndsAt(), t.getSeatsPerRow())).toList();
         return new AdminEventView(e.getPublicId(), e.getSlug(), e.getName(), e.getShortDescription(), e.getDescription(),
                 e.getCategory(), e.getStartsAt(), e.getEndsAt(), e.getCapacity(), e.getTimezone(), e.getCurrency(),
                 v == null ? null : v.getName(), v == null ? null : v.getAddress(), v == null ? null : v.getCity(),
@@ -393,6 +399,10 @@ public class EventManagementService {
         t.setPriceMinorUnits(x.priceMinorUnits()); t.setCurrency(e.getCurrency()); t.setTotalQuantity(x.totalQuantity());
         t.setMinPerOrder(x.minPerOrder()); t.setMaxPerOrder(x.maxPerOrder()); t.setSaleStartsAt(x.saleStartsAt()); t.setSaleEndsAt(x.saleEndsAt());
         t.setStatus(Enums.TicketTypeStatus.ACTIVE);
+        SeatPlan.configure(t, x.seatsPerRow());
+        if (x.seatsPerRow() != null && ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(e.getId()).stream()
+                .anyMatch(other -> other.getName().equalsIgnoreCase(t.getName())))
+            throw new ApiException(HttpStatus.CONFLICT, "SECTION_EXISTS", "Use a unique name for each seated section.");
         checkCapacity(e, 0, x.totalQuantity());
         ticketTypes.save(t);
         audit.log(actorId, "TICKET_TYPE_ADDED", "EVENT", e.getPublicId().toString(), t.getPublicId().toString());
@@ -416,6 +426,8 @@ public class EventManagementService {
         Instant ss = Boolean.TRUE.equals(r.clearSaleStartsAt()) ? null : (r.saleStartsAt() != null ? r.saleStartsAt() : t.getSaleStartsAt());
         Instant se = Boolean.TRUE.equals(r.clearSaleEndsAt()) ? null : (r.saleEndsAt() != null ? r.saleEndsAt() : t.getSaleEndsAt());
         validateTicketType(name, price, total, min, max, ss, se, e);
+        if (t.getSeatsPerRow() != null && (total != t.getTotalQuantity() || !t.getName().equals(name.trim()) || min > total))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "LAYOUT_LOCKED", "Seated section names and capacity are fixed. Check the minimum quantity.");
         if (total < t.getReservedQuantity() + t.getSoldQuantity())
             throw new ApiException(HttpStatus.CONFLICT, "INVENTORY_BELOW_COMMITTED", "Quantity cannot be lower than tickets already reserved or sold");
         checkCapacity(e, t.getTotalQuantity(), total);

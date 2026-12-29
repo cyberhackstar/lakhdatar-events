@@ -15,11 +15,11 @@ import java.util.*;
 @RestController @RequestMapping("/api/v1/public/checkout") @RequiredArgsConstructor
 public class CheckoutController {
  private final OrderService orders; private final ClientAddressService clientAddress; private final AppProperties props;
- public record Item(@NotNull UUID ticketTypeId,@Min(1) int quantity){}
+ public record Item(@NotNull UUID ticketTypeId,@Min(1) int quantity, @Size(max=100) List<@NotNull @Pattern(regexp="[A-Z][1-9][0-9]?") String> seats){}
  public record Body(@NotNull UUID eventId,@NotBlank @Size(max=120) String customerName,@NotBlank @Email @Size(max=255) String customerEmail,@Size(max=40) String customerPhone,@NotBlank @Size(min=16,max=100) String idempotencyKey,@NotEmpty @Size(max=20) List<@Valid Item> items){}
  public record Verify(@NotBlank @Size(max=255) String providerOrderId,@Size(max=255) String providerPaymentId,@Size(max=512) String providerSignature){}
  @PostMapping public ResponseEntity<OrderService.CheckoutResponse> checkout(@Valid @RequestBody Body b,HttpServletRequest req){
-  var r=orders.checkout(new OrderService.CheckoutRequest(b.eventId(),b.customerName(),b.customerEmail(),b.customerPhone(),b.idempotencyKey(),b.items().stream().map(i->new OrderService.CheckoutItem(i.ticketTypeId(),i.quantity())).toList(),clientAddress.resolve(req)));
+  var r=orders.checkout(new OrderService.CheckoutRequest(b.eventId(),b.customerName(),b.customerEmail(),b.customerPhone(),b.idempotencyKey(),b.items().stream().map(i->new OrderService.CheckoutItem(i.ticketTypeId(),i.quantity(),i.seats())).toList(),clientAddress.resolve(req)));
   var out=ResponseEntity.ok().cacheControl(CacheControl.noStore());
   if(r.checkoutSessionToken()!=null){
     ResponseCookie cookie=ResponseCookie.from("ld_checkout",r.checkoutSessionToken()).httpOnly(true).secure(props.security().refreshCookieSecure()).sameSite("Lax").path("/").maxAge(r.checkoutSessionTtlSeconds()).build();

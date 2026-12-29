@@ -1,6 +1,10 @@
 import { BrandConfig } from '../branding/branding.model';
 
+export interface CartLine { ticketTypeId: string; quantity: number; seats?: string[]; }
+
 export interface TicketTypeView {
+  seatsPerRow?: number;
+  seatCount?: number;
   id: string;
   name: string;
   description?: string;
@@ -171,6 +175,7 @@ export interface MfaEnrollment {
 
 
 export interface AdminTicketView {
+  seatsPerRow?: number;
   id: string; name: string; description?: string; priceMinorUnits: number; currency: string;
   totalQuantity: number; soldQuantity: number; reservedQuantity: number; availableQuantity: number;
   minPerOrder: number; maxPerOrder: number; status: string; saleStartsAt?: string; saleEndsAt?: string;

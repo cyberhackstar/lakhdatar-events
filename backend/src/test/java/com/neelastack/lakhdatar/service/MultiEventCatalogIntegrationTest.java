@@ -74,6 +74,60 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertTrue(publicEvents.trending("Other-" + city).isEmpty());
     }
 
+    @Autowired private OrderService checkout;
+    @Autowired private TicketReservationRepository holds;
+    @Autowired private PaymentRepository payments;
+
+    private OrderService.CheckoutRequest seatRequest(Event e, TicketType t, String key, String seat) {
+        return new OrderService.CheckoutRequest(e.getPublicId(), "Seat Test", key + "@example.org",
+                "9876543210", key, List.of(new OrderService.CheckoutItem(t.getPublicId(), 1, List.of(seat))), key);
+    }
+
+    @Test void simultaneousSeatCheckoutExpiryAndFulfilment() throws Exception {
+        var e = event(organizer("seated"), "seated", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
+        var t = type(e, "Front", 10000L, 12);
+        t.setSeatsPerRow(4);
+        types.saveAndFlush(t);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var keys = List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        String winner = null;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var futures = keys.stream().map(key -> pool.submit(() -> {
+                start.await();
+                try {
+                    checkout.checkout(seatRequest(e, t, key, "B2"));
+                    return key;
+                } catch (ApiException ex) {
+                    assertEquals("SEAT_TAKEN", ex.code());
+                    return "";
+                }
+            })).toList();
+            start.countDown();
+            for (var future : futures) {
+                var result = future.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                if (!result.isEmpty()) { assertNull(winner); winner = result; }
+            }
+        }
+        assertNotNull(winner);
+        assertEquals(java.util.Set.of("B2"), publicEvents.occupiedSeats(t.getPublicId()));
+        assertEquals(1, types.findById(t.getId()).orElseThrow().getReservedQuantity());
+        var changed = seatRequest(e, t, winner, "B3");
+        assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ApiException.class, () -> checkout.checkout(changed)).code());
+        var old = orders.findByIdempotencyKey(winner).orElseThrow();
+        var hold = holds.findByOrderIdOrderByIdAsc(old.getId()).getFirst();
+        hold.setExpiresAt(Instant.now().minusSeconds(1));
+        holds.saveAndFlush(hold);
+        reservations.expireReservationAndOrder(hold.getId());
+        assertTrue(publicEvents.occupiedSeats(t.getPublicId()).isEmpty());
+        var fresh = checkout.checkout(seatRequest(e, t, UUID.randomUUID().toString(), "B2"));
+        var payment = payments.findByProviderOrderId(fresh.providerOrderId()).orElseThrow();
+        var captured = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
+                fresh.providerOrderId(), 10000L, "INR", "captured", null, 0, null, true);
+        assertEquals("FULFILLED", checkout.reconcileCapturedPayment(payment.getId(), captured).status());
+        assertEquals("B2", tickets.findByOrderIdOrderByTicketNumberAsc(payment.getOrderId()).getFirst().getSeatLabel());
+        assertEquals(java.util.Set.of("B2"), publicEvents.occupiedSeats(t.getPublicId()));
+    }
+
     private Organizer organizer(String prefix) {
         Organizer o = new Organizer();
         o.setName(prefix + " Org");

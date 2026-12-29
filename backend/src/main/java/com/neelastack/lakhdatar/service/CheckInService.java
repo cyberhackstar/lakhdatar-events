@@ -134,6 +134,7 @@ public class CheckInService {
         String ticketType = t == null ? null : ticketTypes.findById(t.getTicketTypeId()).map(TicketType::getName).orElse(null);
         String issuer = t != null && t.getIssuedByUserId() != null ? users.findById(t.getIssuedByUserId()).map(User::getFullName).orElse(null) : null;
         String source = t == null || t.getSource() == null ? null : t.getSource().name();
+        if (t != null && t.getSeatLabel() != null) ticketType += " - Seat " + t.getSeatLabel();
         return new ScanResult(result, msg, t, ticketType, source, issuer, ticketPosition, orderTicketCount);
     }
 }

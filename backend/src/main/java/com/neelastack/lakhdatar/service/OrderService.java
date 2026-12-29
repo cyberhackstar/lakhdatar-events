@@ -37,7 +37,7 @@ public class OrderService {
     @org.springframework.beans.factory.annotation.Value("${app.payment.recovery-recheck-ms:30000}") private long recoveryRecheckMs = 30_000;
     @org.springframework.beans.factory.annotation.Value("${app.worker.enabled:true}") private boolean workerEnabled = true;
 
-    public record CheckoutItem(UUID ticketTypeId,int quantity){}
+    public record CheckoutItem(UUID ticketTypeId,int quantity,List<String> seats){}
     public record CheckoutRequest(UUID eventId,String customerName,String customerEmail,String customerPhone,String idempotencyKey,List<CheckoutItem> items,String clientKey){}
     public record CheckoutResponse(String orderPublicId,String orderNumber,String provider,String providerOrderId,String providerPublicKey,String providerSessionId,
             long amountMinorUnits,String currency,Instant reservationExpiresAt,String providerCheckoutMode,
@@ -101,9 +101,11 @@ public class OrderService {
         if (bookingBlock != null)
             throw new ApiException(HttpStatus.CONFLICT, bookingBlock, bookingBlockMessage(bookingBlock));
 
+        Map<UUID,List<String>> selections = new HashMap<>();
         Map<UUID,Integer> merged=new LinkedHashMap<>();
         for(CheckoutItem i:Optional.ofNullable(request.items()).orElse(List.of())){
             if(i.ticketTypeId()==null||i.quantity()<=0||i.quantity()>props.checkout().maxTicketsPerOrder()) throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_CART","Each ticket quantity is invalid");
+            if (i.seats() != null) selections.computeIfAbsent(i.ticketTypeId(), ignored -> new ArrayList<>()).addAll(i.seats());
             merged.merge(i.ticketTypeId(),i.quantity(),Integer::sum);
         }
         int totalQty=merged.values().stream().mapToInt(Integer::intValue).sum();
@@ -136,12 +138,17 @@ requestedTypes.add(new TicketTypeRequest(
         }
         requestedTypes.sort(Comparator.comparing(TicketTypeRequest::ticketTypeId));
 
+        Map<Long,String> selectedLabels = new HashMap<>();
         long total=0; List<TicketType> lockedTypes=new ArrayList<>();
         for(TicketTypeRequest typeRequest:requestedTypes){
             TicketType locked=reservationService.reserve(typeRequest.ticketTypeId(), typeRequest.quantity());
             // ReservationService locks the ticket-type row. Validate the locked snapshot, not the stale
             // pre-lock entity, so price/status/quantity changes cannot bleed into the order.
             validateTicketType(locked,typeRequest.quantity());
+            // The ticket type row stays locked until both the hold and the order commit.
+            selectedLabels.put(locked.getId(), SeatPlan.select(locked, typeRequest.quantity(),
+                    selections.get(locked.getPublicId()), locked.getSeatsPerRow() == null
+                            ? Set.of() : reservations.occupiedSeats(locked.getId())));
             lockedTypes.add(locked);
             total=Math.addExact(total,Math.multiplyExact(locked.getPriceMinorUnits(),typeRequest.quantity()));
         }
@@ -166,7 +173,7 @@ requestedTypes.add(new TicketTypeRequest(
         for(TicketType tt:lockedTypes){
             int q=merged.get(tt.getPublicId());
             OrderItem oi=new OrderItem(); oi.setOrderId(order.getId()); oi.setTicketTypeId(tt.getId()); oi.setQuantity(q); oi.setUnitPriceMinor(tt.getPriceMinorUnits()); oi.setSubtotalMinor(Math.multiplyExact(tt.getPriceMinorUnits(),q)); items.save(oi);
-            TicketReservation r=new TicketReservation(); r.setOrderId(order.getId()); r.setTicketTypeId(tt.getId()); r.setQuantity(q); r.setStatus(Enums.ReservationStatus.HELD); r.setExpiresAt(expires); reservations.save(r);
+            TicketReservation r=new TicketReservation(); r.setOrderId(order.getId()); r.setTicketTypeId(tt.getId()); r.setQuantity(q); r.setStatus(Enums.ReservationStatus.HELD); r.setExpiresAt(expires); r.setSeatLabels(selectedLabels.get(tt.getId())); reservations.save(r);
         }
         Payment p=new Payment(); p.setOrderId(order.getId()); p.setAmountMinor(total); p.setCurrency(order.getCurrency()); p.setProvider(event.getPaymentProvider()); p.setStatus(Enums.PaymentStatus.CREATED); p.setRazorpayOrderState("NOT_CREATED"); p.setRazorpayOrderAttempts(0); payments.saveAndFlush(p);
         audit.log(null,"ORDER_CREATED","ORDER",order.getPublicId().toString(),null);
@@ -570,9 +577,15 @@ requestedTypes.add(new TicketTypeRequest(
         if(!existing.isEmpty()){o.setStatus(Enums.OrderStatus.CONFIRMED);paymentStateMachine.transition(p,Enums.PaymentStatus.COMPLETED);return;}
         for(TicketReservation r:rs){ if(r.getStatus()!=Enums.ReservationStatus.HELD || !r.getExpiresAt().isAfter(Instant.now())) throw new ApiException(HttpStatus.CONFLICT,"RESERVATION_EXPIRED","Ticket reservation expired"); reservationService.confirmSale(r.getTicketTypeId(),r.getQuantity()); r.setStatus(Enums.ReservationStatus.CONFIRMED); }
         List<OrderItem> orderItems=items.findByOrderId(o.getId());
+        Map<Long,String[]> labels = new HashMap<>();
+        for (TicketReservation hold : rs) if (hold.getSeatLabels() != null)
+            labels.put(hold.getTicketTypeId(), hold.getSeatLabels().split(","));
         for(OrderItem oi:orderItems){
             for(int i=0;i<oi.getQuantity();i++){
-                Ticket t=new Ticket();t.setOrderId(o.getId());t.setOrderItemId(oi.getId());t.setEventId(o.getEventId());t.setTicketTypeId(oi.getTicketTypeId());t.setAttendeeName(o.getCustomerName());t.setTicketNumber(ticketNumber());t.setStatus(Enums.TicketStatus.ISSUED);String credential=qr.credentialFor(t.getPublicId());t.setQrCredentialHash(qr.hash(credential));tickets.save(t);
+                Ticket t=new Ticket();
+                String[] seats = labels.get(oi.getTicketTypeId());
+                if (seats != null) t.setSeatLabel(seats[i]);
+                t.setOrderId(o.getId());t.setOrderItemId(oi.getId());t.setEventId(o.getEventId());t.setTicketTypeId(oi.getTicketTypeId());t.setAttendeeName(o.getCustomerName());t.setTicketNumber(ticketNumber());t.setStatus(Enums.TicketStatus.ISSUED);String credential=qr.credentialFor(t.getPublicId());t.setQrCredentialHash(qr.hash(credential));tickets.save(t);
             }
         }
         o.setStatus(Enums.OrderStatus.CONFIRMED);paymentStateMachine.transition(p,Enums.PaymentStatus.COMPLETED);audit.log(o.getUserId(),"TICKETS_ISSUED","ORDER",o.getPublicId().toString(),null);
@@ -908,16 +921,22 @@ requestedTypes.add(new TicketTypeRequest(
         if(!Objects.equals(normalizePhone(o.getCustomerPhone()),normalizePhone(request.customerPhone()))) return false;
         Event event=events.findByPublicId(request.eventId()).orElse(null);
         if(event==null || !Objects.equals(event.getId(),o.getEventId())) return false;
+        Map<Long,List<String>> requestedSeats = new HashMap<>();
         Map<Long,Integer> expected=new HashMap<>();
         for(CheckoutItem item:Optional.ofNullable(request.items()).orElse(List.of())){
             if(item.ticketTypeId()==null || item.quantity()<=0) return false;
             TicketType tt=ticketTypes.findByPublicId(item.ticketTypeId()).orElse(null);
             if(tt==null || !Objects.equals(tt.getEventId(),o.getEventId())) return false;
+            if (item.seats() != null && !item.seats().isEmpty())
+                requestedSeats.computeIfAbsent(tt.getId(), ignored -> new ArrayList<>()).addAll(item.seats());
             expected.merge(tt.getId(),item.quantity(),Integer::sum);
         }
         Map<Long,Integer> actual=new HashMap<>();
         for(OrderItem item:items.findByOrderId(o.getId())) actual.put(item.getTicketTypeId(),item.getQuantity());
-        return actual.equals(expected);
+        for (TicketReservation hold : reservations.findByOrderIdOrderByIdAsc(o.getId())) {
+            if (!Objects.equals(hold.getSeatLabels(), SeatPlan.canonical(requestedSeats.remove(hold.getTicketTypeId())))) return false;
+        }
+        return requestedSeats.isEmpty() && actual.equals(expected);
     }
     private ProviderOrderContext context(Long orderId){Order o=orders.findById(orderId).orElseThrow();Payment p=payments.findByOrderId(orderId).orElseThrow();return new ProviderOrderContext(orderId,o.getPublicId(),o.getOrderNumber(),p.getProviderOrderId(),p.getAmountMinor(),p.getCurrency(),minReservationExpiry(orderId),true,null,p.getRazorpayOrderState(),o.getCustomerName(),o.getCustomerEmail(),o.getCustomerPhone(),p.getProvider());}
     private CheckoutResponse responseForCheckout(ProviderOrderContext c, String checkoutSessionToken){var p=payments.findByOrderId(c.orderId()).orElseThrow();return new CheckoutResponse(c.publicId().toString(),c.orderNumber(),c.provider().name(),c.providerOrderId(),p.getProviderPublicKey(),p.getProviderSessionId(),c.amountMinor(),c.currency(),c.reservationExpiresAt(),providerCheckoutMode(c.provider()),checkoutSessionToken,props.checkout().sessionTtl().toSeconds());}

@@ -1,3 +1,4 @@
+import { SeatMapComponent } from '../../shared/seat-map.component';
 import { SavedEvents } from '../../shared/saved-events';
 import { calendarFile } from './calendar';
 import { DOCUMENT } from '@angular/common';
@@ -16,7 +17,7 @@ import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'lk-event-page', standalone: true,
-  imports: [RouterLink, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
+  imports: [SeatMapComponent, RouterLink, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
   template: `
     <lk-site-header />
     @if (event(); as e) {
@@ -141,7 +142,7 @@ import { environment } from '../../../environments/environment';
                     </div>
                     <div class="type-foot">
                       <span class="stock" [class.sold]="!canSelect(t)">{{ ticketStateLabel(t) }}</span>
-                      @if (canSelect(t) && bookable(e)) {
+                      @if (!t.seatsPerRow && canSelect(t) && bookable(e)) {
                         <div class="qty" role="group" [attr.aria-label]="'Quantity for ' + t.name">
                           <button type="button" (click)="decrement(t)" [disabled]="quantity(t.id) === 0" aria-label="Decrease">−</button>
                           <output>{{ quantity(t.id) }}</output>
@@ -149,6 +150,9 @@ import { environment } from '../../../environments/environment';
                         </div>
                       }
                     </div>
+                    @if (t.seatsPerRow && canSelect(t) && bookable(e)) {
+                      <lk-seat-map [tier]="t" [selected]="seats().get(t.id) || []" (selection)="chooseSeats(t, $event)" />
+                    }
                     @if (canSelect(t) && t.minPerOrder > 1) { <small>Minimum {{ t.minPerOrder }} per order</small> }
                     @if (ticketWindowLabel(t); as w) { <small>{{ w }}</small> }
                   </div>
@@ -383,6 +387,18 @@ export class EventPageComponent implements OnInit {
     if (t.saleEndsAt && new Date(t.saleEndsAt).getTime() > now) return `Sales close ${eventDateTime(t.saleEndsAt, tz)}`;
     return '';
   }
+  readonly seats = signal(new Map<string, string[]>());
+  chooseSeats(t: TicketTypeView, labels: string[]) {
+    this.review.set(false);
+    this.seats.update(current => new Map(current).set(t.id, labels));
+    this.cart.update(current => {
+      const next = new Map(current);
+      if (labels.length) next.set(t.id, labels.length);
+      else next.delete(t.id);
+      return next;
+    });
+  }
+
   quantity(id: string) { return this.cart().get(id) || 0; }
   max(t: TicketTypeView) { return Math.min(t.maxPerOrder, t.availableQuantity); }
   increment(t: TicketTypeView) {
@@ -405,11 +421,12 @@ export class EventPageComponent implements OnInit {
     for (const [id, q] of valid) { const t = e.ticketTypes.find(x => x.id === id); if (!t || !this.canSelect(t) || q < t.minPerOrder || q > t.maxPerOrder || q > t.availableQuantity) valid.delete(id); }
     if (valid.size !== this.cart().size) {
       this.cart.set(valid);
+      this.seats.update(m => new Map([...m].filter(([id]) => valid.has(id))));
       this.review.set(true);
       this.scrollToTickets();
       return;
     }
-    this.booking.setCart(Array.from(valid.entries()).map(([ticketTypeId, quantity]) => ({ ticketTypeId, quantity })));
+    this.booking.setCart(Array.from(valid.entries()).map(([ticketTypeId, quantity]) => ({ ticketTypeId, quantity, ...(this.seats().has(ticketTypeId) ? { seats: this.seats().get(ticketTypeId) } : {}) })));
     this.router.navigate(['/checkout'], { queryParams: { slug: e.slug } });
   }
 }

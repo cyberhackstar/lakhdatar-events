@@ -61,7 +61,7 @@ public class TicketQueryService {
         long orderTicketCount = orderTickets.size();
         String cred = qr.credentialFor(t.getPublicId());
         return new TicketView(t.getPublicId(), t.getTicketNumber(), displayStatus, t.getAttendeeName(), e.getName(),
-                e.getStartsAt(), e.getEndsAt(), v == null ? null : v.getName(), address, tt.getName(), amount,
+                e.getStartsAt(), e.getEndsAt(), v == null ? null : v.getName(), address, tt.getName() + (t.getSeatLabel() == null ? "" : " - Seat " + t.getSeatLabel()), amount,
                 e.getCurrency(), t.getCheckedInAt(), t.getSource().name(), issuerName, position, orderTicketCount,
                 qr.pngDataUri(cred), brand.view(e.getBrandConfigId(), o == null ? "Event organizer" : o.getName()));
     }

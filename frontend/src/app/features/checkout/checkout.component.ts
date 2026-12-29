@@ -1,3 +1,4 @@
+import type { CartLine } from '../../core/api/api.models';
 import { CommonModule, DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -67,7 +68,7 @@ declare global {
               <span>I agree to the event terms and understand tickets are issued only after successful payment verification.</span>
             </label>
 
-            <div class="checkout-error" *ngIf="error" role="alert">{{ error }}<a *ngIf="recoveryOrderNumber" routerLink="/recover" [queryParams]="{order: recoveryOrderNumber}">Recover this order →</a></div>
+            <div class="checkout-error" *ngIf="error" role="alert">{{ error }} <a *ngIf="seatConflict" [routerLink]="['/events',e.slug]" fragment="tickets">Choose seats again</a><a *ngIf="recoveryOrderNumber" routerLink="/recover" [queryParams]="{order: recoveryOrderNumber}">Recover this order →</a></div>
 
             <button class="pay" type="submit" [disabled]="form.invalid || paymentState !== 'idle' || paymentModalOpen || reservationExpired">
               <span>{{ paymentButtonLabel }}</span>
@@ -82,10 +83,10 @@ declare global {
           <div class="summary-top"><span>YOUR ORDER</span><span>{{ e.currency }}</span></div>
           <div class="summary-kicker">{{ e.name }}</div>
           <div class="summary-date">{{ e.startsAt | date:'EEE, d MMM yyyy' }} · {{ e.startsAt | date:'h:mm a' }}</div>
-          <div class="summary-venue">{{ e.venueName || 'Venue' }}<br>{{ e.venueAddress || 'Jaipur, Rajasthan' }}</div>
+          <div class="summary-venue">{{ e.venueName || 'Venue' }}<br>{{ e.venueAddress || e.city || '' }}</div>
           <div class="summary-rule"></div>
           <div class="line" *ngFor="let item of lineItems">
-            <span>{{ item.type.name }} × {{ item.quantity }}</span>
+            <span>{{ item.type.name }} × {{ item.quantity }}<small *ngIf="item.seats?.length"><br>Seats {{ item.seats?.join(', ') }}</small></span>
             <strong>₹{{ item.total / 100 | number:'1.0-0' }}</strong>
           </div>
           <div class="summary-rule"></div>
@@ -110,7 +111,8 @@ export class CheckoutComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
 
   event?: EventView;
-  cart: Array<{ ticketTypeId: string; quantity: number }> = [];
+  cart: CartLine[] = [];
+  seatConflict = false;
   error = '';
   loadingPayment = false;
   paymentModalOpen = false;
@@ -154,11 +156,11 @@ export class CheckoutComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void { this.stopCountdown(); }
 
-  get lineItems(): Array<{ type: TicketTypeView; quantity: number; total: number }> {
+  get lineItems(): Array<{ type: TicketTypeView; quantity: number; seats?: string[]; total: number }> {
     return this.cart.map(item => {
       const type = this.event?.ticketTypes.find(t => t.id === item.ticketTypeId);
-      return type ? { type, quantity: item.quantity, total: type.priceMinorUnits * item.quantity } : null;
-    }).filter((x): x is { type: TicketTypeView; quantity: number; total: number } => !!x);
+      return type ? { type, quantity: item.quantity, seats: item.seats, total: type.priceMinorUnits * item.quantity } : null;
+    }).filter((x): x is { type: TicketTypeView; quantity: number; seats: string[] | undefined; total: number } => !!x);
   }
 
   get total(): number { return this.lineItems.reduce((sum, item) => sum + item.total, 0); }
@@ -216,6 +218,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
         this.loadingPayment = false;
         this.paymentState = 'idle';
         const code = e?.error?.code;
+        this.seatConflict = ['SEAT_TAKEN','INVALID_SEATS','SOLD_OUT'].includes(code);
         if (code === 'RESERVATION_EXPIRED' || code === 'ORDER_CLOSED') this.booking.clearCheckoutSession();
         this.error = e?.error?.message || 'We could not start secure checkout. Please retry.';
       }
@@ -441,6 +444,8 @@ export class CheckoutComponent implements OnInit, OnDestroy {
       const type = this.event.ticketTypes.find(t => t.id === item.ticketTypeId);
       if (!type) return 'One of your selected ticket types is no longer available. Please return to the event page.';
       const quantity = item.quantity;
+      if (type.seatsPerRow && (item.seats?.length !== quantity || new Set(item.seats).size !== quantity))
+        return 'Please return to the event and select your seats.';
       if (quantity < type.minPerOrder || quantity > type.maxPerOrder || quantity > type.availableQuantity) {
         return `${type.name} is no longer available in the selected quantity. Please review your ticket selection.`;
       }
@@ -455,7 +460,8 @@ export class CheckoutComponent implements OnInit, OnDestroy {
   private checkoutFingerprint(): string {
     const email = this.form.controls.customerEmail.value.trim().toLowerCase();
     const phone = this.form.controls.customerPhone.value.trim();
-    const cart = [...this.cart].sort((a, b) => a.ticketTypeId.localeCompare(b.ticketTypeId)).map(x => `${x.ticketTypeId}:${x.quantity}`).join('|');
+    const cart = [...this.cart].sort((a, b) => a.ticketTypeId.localeCompare(b.ticketTypeId)).map(x => `${x.ticketTypeId}:${x.quantity}` +
+      (x.seats?.length ? ':' + [...x.seats].sort().join(',') : '')).join('|');
     return `${this.event?.id || ''}|${cart}|${email}|${phone}`;
   }
 
