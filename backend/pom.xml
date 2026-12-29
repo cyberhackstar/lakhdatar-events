@@ -13,7 +13,7 @@
   <groupId>com.neelastack</groupId>
   <artifactId>lakhdatar-events</artifactId>
   <version>2.0.57</version>
-  <name>Neelastack Event Platform</name>
+  <name>neelaEvents</name>
   <description>Production event ticketing, Razorpay payments and secure QR check-in platform powered by Neelastack</description>
 
   <properties>
@@ -24,7 +24,7 @@
     <!-- Force a deterministic full compile so stale incremental class files cannot leak into tests. -->
     <maven.compiler.useIncrementalCompilation>false</maven.compiler.useIncrementalCompilation>
     <lombok.version>1.18.48</lombok.version>
-    <jjwt.version>0.13.0</jjwt.version>
+    <java-jwt.version>4.6.2</java-jwt.version>
     <zxing.version>3.5.3</zxing.version>
     <postgresql.version>42.7.12</postgresql.version>
     <testcontainers.version>1.21.4</testcontainers.version>
@@ -91,21 +91,9 @@
     </dependency>
 
     <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-api</artifactId>
-      <version>${jjwt.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-impl</artifactId>
-      <version>${jjwt.version}</version>
-      <scope>runtime</scope>
-    </dependency>
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-jackson</artifactId>
-      <version>${jjwt.version}</version>
-      <scope>runtime</scope>
+      <groupId>com.auth0</groupId>
+      <artifactId>java-jwt</artifactId>
+      <version>${java-jwt.version}</version>
     </dependency>
 
     <dependency>

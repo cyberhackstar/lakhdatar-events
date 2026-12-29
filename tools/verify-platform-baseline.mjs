@@ -124,8 +124,8 @@ if (
   )
 )
   problems.push("Lombok annotation processor version must be explicit");
-if (!pom.includes("<jjwt.version>0.13.0</jjwt.version>"))
-  problems.push("JJWT baseline mismatch");
+if (!pom.includes("<java-jwt.version>4.6.2</java-jwt.version>"))
+  problems.push("Java JWT baseline mismatch");
 if (!pom.includes("<testcontainers.version>1.21.4</testcontainers.version>"))
   problems.push("Testcontainers baseline mismatch");
 if (!pom.includes("<artifactId>testcontainers-bom</artifactId>"))

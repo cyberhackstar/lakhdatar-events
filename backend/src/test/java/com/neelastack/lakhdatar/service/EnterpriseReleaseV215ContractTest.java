@@ -13,9 +13,9 @@ class EnterpriseReleaseV215ContractTest {
         String migration = Files.readString(Path.of("src/main/resources/db/migration/V38__enterprise_mfa_session_proof.sql"));
         assertTrue(token.contains("mfaVerified"));
         assertTrue(principal.contains("boolean mfaVerified"));
-        assertTrue(jwt.contains("claim(\"mfa\""));
-        assertTrue(jwt.contains("requireIssuer"));
-        assertTrue(jwt.contains("requireAudience"));
+        assertTrue(jwt.contains("withClaim(\"mfa\""));
+        assertTrue(jwt.contains("withIssuer"));
+        assertTrue(jwt.contains("withAudience"));
         assertTrue(migration.contains("mfa_verified"));
     }
 
