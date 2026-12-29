@@ -1,5 +1,5 @@
 # Angular SSR web server. Node 24 LTS is the production runtime baseline.
-FROM node:24-alpine3.22 AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine3.22 AS build
 RUN apk upgrade --no-cache
 WORKDIR /build
 COPY package.json package-lock.json ./
