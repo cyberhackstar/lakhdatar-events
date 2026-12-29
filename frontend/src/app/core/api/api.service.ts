@@ -1,3 +1,4 @@
+import type { EventOffer, OfferQuote } from './api.models';
 import type { CartLine } from './api.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
@@ -61,7 +62,18 @@ export class ApiService {
 
   event(slug: string) { return this.http.get<EventView>(`${this.base}/public/events/${encodeURIComponent(slug)}`); }
 
+  setOffer(eventId: string, offer: EventOffer | null) {
+    const url = `${this.base}/admin/events/${eventId}/offer`;
+    return offer ? this.http.put<void>(url, offer) : this.http.delete<void>(url);
+  }
+
+  quoteOffer(eventId: string, code: string, items: CartLine[]) {
+    return this.http.post<OfferQuote>(`${this.base}/public/checkout/offer`, {eventId,code,items});
+  }
+
   checkout(body: {
+    offerCode?: string;
+    expectedTotalMinor?: number;
     eventId: string;
     customerName: string;
     customerEmail: string;

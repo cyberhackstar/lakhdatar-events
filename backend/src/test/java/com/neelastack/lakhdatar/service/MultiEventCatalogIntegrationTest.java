@@ -99,6 +99,47 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
                 "9876543210", key, List.of(new OrderService.CheckoutItem(t.getPublicId(), 1, List.of(seat))), key);
     }
 
+    @Test void offersRecheckPriceReleaseRejectedHoldsAndKeepConfirmedAmounts() {
+        User admin = new User();
+        admin.setEmail("promo-" + UUID.randomUUID() + "@test.invalid");
+        admin.setPasswordHash("test-only");
+        admin.setFullName("Offers Admin");
+        admin.setRole(Enums.UserRole.ADMIN);
+        Long actor = users.saveAndFlush(admin).getId();
+        var e = event(organizer("promo"),"promo",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
+        var t = type(e,"VIP",10003L,12);
+        var offer = new EventOffer("early20",20,20000L,Instant.now().plusSeconds(1800));
+        assertThrows(ApiException.class, () -> management.setOffer(e.getPublicId(),offer,actor,"EVENT_MANAGER"));
+        management.setOffer(e.getPublicId(),offer,actor,"ADMIN");
+        var lines = List.of(new OrderService.CheckoutItem(t.getPublicId(),2,null));
+        String key = UUID.randomUUID().toString();
+        assertEquals("OFFER_INELIGIBLE",assertThrows(ApiException.class, () -> checkout.quoteOffer(e.getPublicId(),
+                "EARLY20",List.of(new OrderService.CheckoutItem(t.getPublicId(),1,null)),key)).code());
+        var quote = checkout.quoteOffer(e.getPublicId()," early20 ",lines,key);
+        assertEquals(16006L,quote.payableMinor());
+        assertEquals(0,types.findById(t.getId()).orElseThrow().getReservedQuantity());
+        var req = new OrderService.CheckoutRequest(e.getPublicId(),"Buyer",key+"@example.org","9876543210",
+                key,lines,key,"EARLY20",quote.payableMinor());
+        management.setOffer(e.getPublicId(),new EventOffer("EARLY20",10,0,offer.expiresAt()),actor,"ADMIN");
+        assertEquals("PRICE_CHANGED",assertThrows(ApiException.class, () -> checkout.checkout(req)).code());
+        assertTrue(orders.findByIdempotencyKey(key).isEmpty());
+        assertEquals(0,types.findById(t.getId()).orElseThrow().getReservedQuantity());
+        management.setOffer(e.getPublicId(),offer,actor,"ADMIN");
+        var response = checkout.checkout(req);
+        assertEquals(16006L,response.amountMinorUnits());
+        var order = orders.findByIdempotencyKey(key).orElseThrow();
+        assertEquals(4000L,order.getDiscountMinor());
+        assertEquals(8003L,orderItems.findByOrderId(order.getId()).getFirst().getUnitPriceMinor());
+        management.setOffer(e.getPublicId(),null,actor,"ADMIN");
+        assertEquals("OFFER_INVALID",assertThrows(ApiException.class, () -> checkout.quoteOffer(e.getPublicId(),"early20",lines,key)).code());
+        assertEquals(response.orderNumber(),checkout.checkout(req).orderNumber());
+        var payment = payments.findByOrderId(order.getId()).orElseThrow();
+        var captured = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
+                response.providerOrderId(), 16006L, "INR", "captured", null, 0, null, true);
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),captured).status());
+        assertEquals(new EventOffer.Summary(1,16006,4000),management.getForAdmin(e.getPublicId(),actor,"ADMIN").offerSummary());
+    }
+
     @Test void simultaneousSeatCheckoutExpiryAndFulfilment() throws Exception {
         var e = event(organizer("seated"), "seated", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
         var t = type(e, "Front", 10000L, 12);

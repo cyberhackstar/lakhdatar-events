@@ -38,7 +38,11 @@ public class OrderService {
     @org.springframework.beans.factory.annotation.Value("${app.worker.enabled:true}") private boolean workerEnabled = true;
 
     public record CheckoutItem(UUID ticketTypeId,int quantity,List<String> seats){}
-    public record CheckoutRequest(UUID eventId,String customerName,String customerEmail,String customerPhone,String idempotencyKey,List<CheckoutItem> items,String clientKey){}
+    public record CheckoutRequest(UUID eventId,String customerName,String customerEmail,String customerPhone,String idempotencyKey,List<CheckoutItem> items,String clientKey,String offerCode,Long expectedTotalMinor){
+        public CheckoutRequest(UUID eventId,String name,String email,String phone,String key,List<CheckoutItem> items,String client) {
+            this(eventId,name,email,phone,key,items,client,null,null);
+        }
+    }
     public record CheckoutResponse(String orderPublicId,String orderNumber,String provider,String providerOrderId,String providerPublicKey,String providerSessionId,
             long amountMinorUnits,String currency,Instant reservationExpiresAt,String providerCheckoutMode,
             @JsonIgnore String checkoutSessionToken,long checkoutSessionTtlSeconds){}
@@ -50,6 +54,28 @@ public class OrderService {
     public record TicketRef(UUID ticketId,String ticketNumber,String accessToken){}
     public record VerifyResponse(String orderPublicId,String orderNumber,String status,List<TicketRef> tickets,String transactionId){}
     public record CaptureReconciliation(String orderNumber,String status){}
+
+    public EventOffer.Quote quoteOffer(UUID eventId,String code,List<CheckoutItem> lines,String client) {
+        if (!rateLimits.allow("offer:"+client,props.rateLimit().publicCheckoutPerWindow(),Duration.ofSeconds(props.rateLimit().windowSeconds())))
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED","Too many offer attempts.");
+        Event event = events.findByPublicId(eventId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,"EVENT_NOT_FOUND","Event not found"));
+        String block = bookingBlockCode(event,Instant.now());
+        if (block != null) throw new ApiException(HttpStatus.CONFLICT,block,bookingBlockMessage(block));
+        Map<UUID,Integer> counts = new HashMap<>();
+        List<TicketType> types = new ArrayList<>();
+        long quantity = 0;
+        for (CheckoutItem item : lines) {
+            quantity += item.quantity();
+            if (item.quantity() < 1 || quantity > props.checkout().maxTicketsPerOrder() ||
+                    counts.putIfAbsent(item.ticketTypeId(),item.quantity()) != null)
+                throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_CART","Check your ticket quantities.");
+            TicketType type = ticketTypes.findByPublicId(item.ticketTypeId()).filter(t -> event.getId().equals(t.getEventId()))
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST,"INVALID_CART","Check your ticket selection."));
+            validateTicketType(type,item.quantity());
+            types.add(type);
+        }
+        return EventOffer.quote(EventOffer.read(jdbc,event.getId()),code,types,counts);
+    }
 
     public CheckoutResponse checkout(CheckoutRequest request){
         long started = System.nanoTime();
@@ -161,8 +187,14 @@ requestedTypes.add(new TicketTypeRequest(
         if (commitBookingBlock != null) {
             throw new ApiException(HttpStatus.CONFLICT, commitBookingBlock, bookingBlockMessage(commitBookingBlock));
         }
+        EventOffer.Quote offer = request.offerCode() == null ? null :
+                EventOffer.quote(EventOffer.read(jdbc,lockedEvent.getId()),request.offerCode(),lockedTypes,merged);
+        if (offer != null) total = offer.payableMinor();
+        if ((offer != null || request.expectedTotalMinor() != null) && !Objects.equals(request.expectedTotalMinor(),total))
+            throw new ApiException(HttpStatus.CONFLICT,"PRICE_CHANGED","The price changed. Review your order before paying.");
         Instant expires=Instant.now().plus(props.reservation().effectiveHold());
         Order order=new Order(); order.setOrderNumber(orderNumber()); order.setEventId(lockedEvent.getId()); order.setCustomerName(request.customerName().trim());
+        if (offer != null) { order.setOfferCode(offer.code()); order.setDiscountMinor(offer.discountMinor()); }
         order.setCustomerEmail(request.customerEmail().trim().toLowerCase(java.util.Locale.ROOT)); order.setCustomerPhone(normalizePhone(request.customerPhone())); order.setTotalMinorUnits(total); order.setCurrency(lockedEvent.getCurrency());
 
         order.setStatus(Enums.OrderStatus.AWAITING_PAYMENT); order.setIdempotencyKey(request.idempotencyKey());
@@ -172,7 +204,7 @@ requestedTypes.add(new TicketTypeRequest(
         EnterpriseLog.info(log, "order.created", "event.category", "order", "order.id", order.getId(), "order.number", order.getOrderNumber(), "event.id", order.getEventId(), "order.total_minor", order.getTotalMinorUnits(), "order.status", order.getStatus().name());
         for(TicketType tt:lockedTypes){
             int q=merged.get(tt.getPublicId());
-            OrderItem oi=new OrderItem(); oi.setOrderId(order.getId()); oi.setTicketTypeId(tt.getId()); oi.setQuantity(q); oi.setUnitPriceMinor(tt.getPriceMinorUnits()); oi.setSubtotalMinor(Math.multiplyExact(tt.getPriceMinorUnits(),q)); items.save(oi);
+            OrderItem oi=new OrderItem(); oi.setOrderId(order.getId()); oi.setTicketTypeId(tt.getId()); oi.setQuantity(q); oi.setUnitPriceMinor(EventOffer.unit(tt.getPriceMinorUnits(),offer == null ? 0 : offer.percentOff())); oi.setSubtotalMinor(Math.multiplyExact(oi.getUnitPriceMinor(),q)); items.save(oi);
             TicketReservation r=new TicketReservation(); r.setOrderId(order.getId()); r.setTicketTypeId(tt.getId()); r.setQuantity(q); r.setStatus(Enums.ReservationStatus.HELD); r.setExpiresAt(expires); r.setSeatLabels(selectedLabels.get(tt.getId())); reservations.save(r);
         }
         Payment p=new Payment(); p.setOrderId(order.getId()); p.setAmountMinor(total); p.setCurrency(order.getCurrency()); p.setProvider(event.getPaymentProvider()); p.setStatus(Enums.PaymentStatus.CREATED); p.setRazorpayOrderState("NOT_CREATED"); p.setRazorpayOrderAttempts(0); payments.saveAndFlush(p);
@@ -916,6 +948,8 @@ requestedTypes.add(new TicketTypeRequest(
     }
 
     private boolean sameCheckoutRequest(Order o, CheckoutRequest request){
+        if (!Objects.equals(o.getOfferCode(),EventOffer.normalize(request.offerCode())) ||
+                ((o.getOfferCode()!=null || request.expectedTotalMinor()!=null) && !Objects.equals(o.getTotalMinorUnits(),request.expectedTotalMinor()))) return false;
         if(!Objects.equals(o.getCustomerName(),request.customerName().trim())) return false;
         if(!Objects.equals(o.getCustomerEmail(),request.customerEmail().trim().toLowerCase(java.util.Locale.ROOT))) return false;
         if(!Objects.equals(normalizePhone(o.getCustomerPhone()),normalizePhone(request.customerPhone()))) return false;

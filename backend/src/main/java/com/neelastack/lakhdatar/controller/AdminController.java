@@ -148,6 +148,14 @@ public class AdminController {
     private ResponseEntity<Void> transition(UUID id, EventManagementService.Transition t, Authentication a) {
         UserPrincipal u = p(a); eventService.transition(id, t, u.userId(), u.role()); return ResponseEntity.noContent().build();
     }
+    @PutMapping("/events/{id}/offer")
+    ResponseEntity<Void> saveOffer(@PathVariable UUID id, @RequestBody com.neelastack.lakhdatar.service.EventOffer offer, Authentication a) {
+        UserPrincipal u = p(a); eventService.setOffer(id,offer,u.userId(),u.role()); return ResponseEntity.noContent().build();
+    }
+    @DeleteMapping("/events/{id}/offer")
+    ResponseEntity<Void> removeOffer(@PathVariable UUID id, Authentication a) {
+        UserPrincipal u = p(a); eventService.setOffer(id,null,u.userId(),u.role()); return ResponseEntity.noContent().build();
+    }
     @PostMapping("/events/{id}/ticket-types")
     ResponseEntity<EventManagementService.TicketTypeCreated> addTicketType(@PathVariable UUID id, @Valid @RequestBody EventManagementService.CreateTicketType b, Authentication a) {
         UserPrincipal u = p(a); return ResponseEntity.status(201).body(eventService.addTicketType(id, b, u.userId(), u.role()));

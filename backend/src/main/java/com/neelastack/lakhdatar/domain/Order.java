@@ -11,6 +11,8 @@ public class Order {
  @Column(name="customer_email",nullable=false) private String customerEmail;
  @Column(name="customer_phone") private String customerPhone;
  @Column(name="total_minor_units",nullable=false) private Long totalMinorUnits;
+ @Column(name="offer_code",length=32) private String offerCode;
+ @Column(name="discount_minor",nullable=false) private long discountMinor;
  @Column(nullable=false,length=8) private String currency="INR";
  @Enumerated(EnumType.STRING) @Column(nullable=false,length=32) private Enums.OrderStatus status=Enums.OrderStatus.CREATED;
  @Column(name="idempotency_key",nullable=false,unique=true,length=100) private String idempotencyKey;
