@@ -42,12 +42,12 @@ public class FinanceService {
     private record Cursor(long epochMillis, long id) {}
     private record Timed<T>(T value, Instant time, long id) {}
 
-    private record Scope(String clause, List<Object> args) {}
+    record Scope(String clause, List<Object> args) {}
 
     public Overview overview(UserPrincipal actor) {
         Scope s = scope(actor, "e");
         String join = " from payments p join orders o on o.id=p.order_id join events e on e.id=o.event_id ";
-        long gross = scalar("select coalesce(sum(p.amount_minor),0)" + join + " where p.status in ('CAPTURED','COMPLETED')" + s.clause(), s.args());
+        long gross = scalar("select coalesce(sum(p.amount_minor),0)" + join + " where p.status in ('CAPTURED','COMPLETED','REFUND_PENDING','REFUNDED')" + s.clause(), s.args());
         long refunded = scalar("select coalesce(sum(r.amount_minor),0) from refunds r join payments p on p.id=r.payment_id join orders o on o.id=p.order_id join events e on e.id=o.event_id where r.status='COMPLETED'" + s.clause(), s.args());
         long pendingPayments = scalar("select count(*)" + join + " where p.status in ('CREATED','PENDING','PAYMENT_INITIATED','AUTHORIZED','REFUND_PENDING')" + s.clause(), s.args());
         long pendingRefunds = scalar("select count(*) from refunds r join payments p on p.id=r.payment_id join orders o on o.id=p.order_id join events e on e.id=o.event_id where r.status in ('REQUESTED','PROCESSING')" + s.clause(), s.args());
@@ -146,7 +146,7 @@ public class FinanceService {
         return new PageView<>(rows,page,safeSize,count,pages);
     }
 
-    private Scope scope(UserPrincipal actor, String eventAlias) {
+    static Scope scope(UserPrincipal actor, String eventAlias) {
         if (actor == null || actor.userId() == null) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Not authorized");
         if ("ADMIN".equalsIgnoreCase(actor.role())) return new Scope("", List.of());
         if ("ORGANIZER".equalsIgnoreCase(actor.role()) || "FINANCE".equalsIgnoreCase(actor.role())) {

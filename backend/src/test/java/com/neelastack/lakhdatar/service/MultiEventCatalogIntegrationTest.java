@@ -668,4 +668,74 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         }
         assertEquals(1,types.findById(t.getId()).orElseThrow().getReservedQuantity());
     }
+
+    @Autowired private SettlementService settlements;
+    @Autowired private FinanceService finance;
+
+    @Test void settlementScopesRefundsAndRecordsOnlyOneReviewedTransfer() {
+        var admin=new User();
+        admin.setEmail(UUID.randomUUID()+"@example.org");
+        admin.setPasswordHash("test-only");
+        admin.setFullName("Settlement Admin");
+        admin.setRole(Enums.UserRole.ADMIN);
+        var uid=users.saveAndFlush(admin).getId();
+        var actor=new com.neelastack.lakhdatar.security.UserPrincipal(uid,admin.getEmail(),"ADMIN",true);
+        var member=new com.neelastack.lakhdatar.security.UserPrincipal(uid,admin.getEmail(),"FINANCE",true);
+        var org=organizer("settlements");
+        var e=event(org,"show",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
+        event(organizer("separate"),"unrelated",Enums.EventStatus.PUBLISHED,4,"Delhi","Comedy");
+        var t=type(e,"Floor",10000,10);
+        assertTrue(settlements.report(member).items().isEmpty());
+        jdbc.update("insert into organizer_members(organizer_id,user_id,role) values(?,?,'FINANCE')",org.getId(),uid);
+        assertEquals(1,settlements.report(member).items().size());
+        assertFalse(settlements.report(member).canManage());
+        var id=e.getPublicId();
+        var rate=new SettlementService.Rate(750,null);
+        assertThrows(ApiException.class,()->settlements.rate(member,id,rate));
+        var pending=checkout.checkout(groupRequest(e,t,1));
+        var payment=payments.findByProviderOrderId(pending.providerOrderId()).orElseThrow();
+        var captured=new PaymentGatewayProvider.ProviderPayment("test-"+UUID.randomUUID(),
+                pending.providerOrderId(),10000L,"INR","captured",null,0,null,true);
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),captured).status());
+        assertEquals("RATE_REQUIRED",settlements.report(member).items().getFirst().status());
+        settlements.rate(actor,id,rate);
+        assertThrows(ApiException.class,()->settlements.rate(actor,id,rate));
+        assertEquals("PENDING",settlements.report(member).items().getFirst().status());
+        jdbc.update("update events set status='COMPLETED', starts_at=now()-interval '1 day' where id=?",e.getId());
+        jdbc.update("insert into refunds(payment_id,amount_minor,status) values(?,2000,'PROCESSING')",payment.getId());
+        assertEquals("PENDING",settlements.report(member).items().getFirst().status());
+        jdbc.update("update refunds set status='COMPLETED' where payment_id=?",payment.getId());
+        var ready=settlements.report(member).items().getFirst();
+        assertEquals("READY",ready.status());
+        assertEquals(600L,ready.commissionMinor());
+        assertEquals(7400L,ready.payableMinor());
+        var receipt=new SettlementService.Receipt("bank-"+UUID.randomUUID(),7400,750,10000,2000);
+        assertThrows(ApiException.class,()->settlements.record(member,id,receipt));
+        assertThrows(ApiException.class,()->settlements.record(actor,id,new SettlementService.Receipt("BAD123",7401,750,10000,2000)));
+        settlements.record(actor,id,receipt);
+        assertEquals("PAID",settlements.report(member).items().getFirst().status());
+        var other=event(organizer("payout"),"second",Enums.EventStatus.PUBLISHED,6,"Delhi","Music");
+        var otherTier=type(other,"GA",10000,10);
+        var otherOrder=checkout.checkout(groupRequest(other,otherTier,1));
+        var otherPayment=payments.findByProviderOrderId(otherOrder.providerOrderId()).orElseThrow();
+        checkout.reconcileCapturedPayment(otherPayment.getId(),new PaymentGatewayProvider.ProviderPayment(
+                "test-"+UUID.randomUUID(),otherOrder.providerOrderId(),10000L,"INR","captured",null,0,null,true));
+        settlements.rate(actor,other.getPublicId(),new SettlementService.Rate(0,null));
+        jdbc.update("update events set status='COMPLETED', starts_at=now()-interval '1 day' where id=?",other.getId());
+        var reused=new SettlementService.Receipt(receipt.reference(),10000,0,10000,0);
+        assertEquals("DUPLICATE_PAYOUT",assertThrows(ApiException.class,()->
+                settlements.record(actor,other.getPublicId(),reused)).code());
+        assertThrows(ApiException.class,()->settlements.record(actor,id,receipt));
+        assertThrows(ApiException.class,()->settlements.rate(actor,id,new SettlementService.Rate(0,750)));
+        jdbc.update("insert into refunds(payment_id,amount_minor,status) values(?,8000,'PROCESSING')",payment.getId());
+        jdbc.update("update refunds set status='COMPLETED' where payment_id=? and status='PROCESSING'",payment.getId());
+        jdbc.update("update payments set status='REFUNDED' where id=?",payment.getId());
+        var late=settlements.report(member).items().getFirst();
+        assertEquals("ADJUSTMENT",late.status());
+        assertEquals(-7400L,late.balanceMinor());
+        assertEquals(10000L,finance.overview(member).grossCapturedMinor());
+        assertEquals(0L,finance.overview(member).netMinor());
+        jdbc.update("update refunds set amount_minor=7999 where payment_id=? and amount_minor=8000",payment.getId());
+        assertEquals("REVIEW",settlements.report(member).items().getFirst().status());
+    }
 }
