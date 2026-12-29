@@ -200,6 +200,13 @@ import { environment } from '../../../environments/environment';
               <div class="summary" aria-live="polite">
                 <div><span>{{ cartCount() }} {{ cartCount() === 1 ? 'ticket' : 'tickets' }}</span><strong>{{ money(cartTotal(), e.currency) }}</strong></div>
                 <button class="btn btn-primary" type="button" [disabled]="cartCount() === 0 || !bookable(e)" (click)="continueToCheckout()">Continue to checkout →</button>
+                @if (groupType(e); as type) {
+                  <button class="btn split" type="button" [disabled]="creatingGroup()" (click)="createGroup(e,type)">
+                    {{creatingGroup() ? 'Creating link…' : 'Split with friends'}}
+                  </button>
+                  <p class="fine">One ticket per person. Each pays separately. Sharing a link does not reserve tickets.</p>
+                }
+                @if (groupError()) { <p role="alert">{{groupError()}}</p> }
                 <p class="fine">Final price is confirmed securely at checkout. Payments by {{ providerLabel(e) }}.</p>
               </div>
             </div>
@@ -247,6 +254,7 @@ import { environment } from '../../../environments/environment';
     .main{display:grid;gap:clamp(36px,5vw,64px);min-width:0}h2{margin:8px 0 16px;font-size:clamp(28px,3.6vw,40px)}
     .prose{margin:0 0 14px;color:#c4bdc8;line-height:1.75;font-size:16.5px;max-width:68ch}
     .highlights{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.highlights li{padding:16px 18px 16px 44px;position:relative;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:#d6d0d9;line-height:1.5}.highlights li::before{content:"✦";position:absolute;left:16px;top:15px;color:var(--gold)}
+    .split{border:1px solid var(--gold);color:var(--gold);background:transparent;width:100%;margin-top:10px}
     .lineup{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
     .lineup a{display:flex;align-items:center;gap:14px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:18px;color:inherit;overflow-wrap:anywhere}
     .lineup a:hover,.lineup a:focus-visible{border-color:var(--gold)}
@@ -295,6 +303,29 @@ export class EventPageComponent implements OnInit {
     .filter(t => t.seatsPerRow && t.stagePosition)
     .sort((a, b) => a.stagePosition! - b.stagePosition!));
   readonly failure = signal<'notfound' | 'error' | null>(null);
+  readonly creatingGroup = signal(false);
+  readonly groupError = signal('');
+  groupType(e:EventView) {
+    if (this.cart().size!==1 || this.cartCount()<2 || this.cartCount()>10 || !this.bookable(e)) return;
+    return e.ticketTypes.find(t=>this.quantity(t.id)>0 && !t.seatsPerRow && t.minPerOrder===1 && this.canSelect(t));
+  }
+
+  createGroup(e:EventView,type:TicketTypeView) {
+    if (this.creatingGroup()) return;
+    this.groupError.set('');
+    this.creatingGroup.set(true);
+    this.api.createGroup(e.id,type.id,this.cartCount()).subscribe({
+      next:plan=>{
+        this.creatingGroup.set(false);
+        if (this.event()?.id===e.id) this.router.navigate(['/group'],{fragment:plan.invite});
+      },
+      error:err=>{
+        this.creatingGroup.set(false);
+        this.groupError.set(err.error?.message || 'Unable to create your group. Please try again.');
+      }
+    });
+  }
+
   readonly cart = signal<Map<string, number>>(new Map());
   readonly nowMs = signal(Date.now());
   readonly priceNotice = signal('');

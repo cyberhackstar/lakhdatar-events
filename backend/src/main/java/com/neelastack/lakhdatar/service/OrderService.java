@@ -77,7 +77,9 @@ public class OrderService {
         return EventOffer.quote(EventOffer.read(jdbc,event.getId()),code,types,counts);
     }
 
-    public CheckoutResponse checkout(CheckoutRequest request){
+    public CheckoutResponse checkout(CheckoutRequest request){ return checkout(request,null); }
+
+    public CheckoutResponse checkout(CheckoutRequest request,GroupBookingService.Share group){
         long started = System.nanoTime();
         java.time.Duration checkoutWindow=java.time.Duration.ofSeconds(props.rateLimit().windowSeconds());
         String client = request.clientKey()==null?"unknown":request.clientKey();
@@ -88,18 +90,19 @@ public class OrderService {
         validateText(request.customerName(),"Customer name"); validateEmail(request.customerEmail()); validatePhone(request.customerPhone());
         if(request.idempotencyKey()==null||!request.idempotencyKey().matches("[A-Za-z0-9_-]{16,100}")) throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_IDEMPOTENCY_KEY","Invalid idempotency key");
 
-        LocalCheckout local = tx.execute(status -> createLocalCheckout(request));
+        LocalCheckout local = tx.execute(status -> createLocalCheckout(request,group));
         if (local == null) throw new ApiException(HttpStatus.CONFLICT,"CHECKOUT_INITIALIZATION_FAILED","Checkout could not be initialized");
         CheckoutResponse response = provisionPaymentOrder(local.orderId(), local.checkoutSessionToken());
         EnterpriseLog.info(log, "order.checkout.initialized", "event.category", "order", "order.id", local.orderId(), "payment.provider", response.provider(), "payment.amount_minor", response.amountMinorUnits(), "cart.item_count", request.items()==null?0:request.items().size(), "duration.ms", (System.nanoTime()-started)/1_000_000L);
         return response;
     }
 
-    private LocalCheckout createLocalCheckout(CheckoutRequest request){
+    private LocalCheckout createLocalCheckout(CheckoutRequest request,GroupBookingService.Share group){
         lockIdempotency(request.idempotencyKey());
         Optional<Order> existing=orders.findByIdempotencyKey(request.idempotencyKey());
         if(existing.isPresent()) {
             Order o=existing.get();
+            GroupBookingService.checkRetry(jdbc,group,o.getId());
             if(!sameCheckoutRequest(o, request))
                 throw new ApiException(HttpStatus.CONFLICT,"IDEMPOTENCY_CONFLICT","This idempotency key is already associated with a different checkout");
             if(o.getStatus()==Enums.OrderStatus.CONFIRMED) throw new ApiException(HttpStatus.CONFLICT,"ORDER_ALREADY_CONFIRMED","Order is already confirmed");
@@ -206,6 +209,7 @@ requestedTypes.add(new TicketTypeRequest(
         String checkoutSessionToken = newCheckoutSessionToken();
         order.setCheckoutSessionHash(hashCheckoutSession(checkoutSessionToken));
         order=orders.saveAndFlush(order);
+        if (group!=null) GroupBookingService.claim(jdbc,group,order.getId(),lockedTypes,totalQty);
         EnterpriseLog.info(log, "order.created", "event.category", "order", "order.id", order.getId(), "order.number", order.getOrderNumber(), "event.id", order.getEventId(), "order.total_minor", order.getTotalMinorUnits(), "order.status", order.getStatus().name());
         for(TicketType tt:lockedTypes){
             int q=merged.get(tt.getPublicId());
@@ -938,7 +942,7 @@ requestedTypes.add(new TicketTypeRequest(
                 : List.of();
         return new RecoveryOrder(o.getOrderNumber(),o.getStatus(),e.getName(),ts,customerTransactionId(o));
     }
-    private String bookingBlockCode(Event event, Instant now) {
+    static String bookingBlockCode(Event event, Instant now) {
         if (event == null || event.getStatus() != Enums.EventStatus.PUBLISHED) return "EVENT_CLOSED";
         Instant eventEnd = event.getEndsAt() != null ? event.getEndsAt() : event.getStartsAt();
         if (eventEnd == null || !eventEnd.isAfter(now)) return "EVENT_CLOSED";
@@ -1021,5 +1025,5 @@ requestedTypes.add(new TicketTypeRequest(
     private void validateText(String v,String name){if(v==null||v.trim().length()<2||v.trim().length()>120)throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_REQUEST",name+" is required");}
     private void validateEmail(String e){if(e==null||e.length()>255||!e.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_EMAIL","Enter a valid email address");}
     private void validatePhone(String p){if(p==null||p.isBlank())return; if(p.length()>40||!p.matches("^[0-9+()\\- .]{7,40}$"))throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_PHONE","Enter a valid phone number");}
-    private void validateTicketType(TicketType tt,int qty){Instant now=Instant.now();if(tt.getStatus()!=Enums.TicketTypeStatus.ACTIVE)throw new ApiException(HttpStatus.CONFLICT,"TICKET_TYPE_CLOSED","Ticket type is not on sale");if(tt.getSaleStartsAt()!=null&&now.isBefore(tt.getSaleStartsAt()))throw new ApiException(HttpStatus.CONFLICT,"SALE_NOT_STARTED","Ticket sales have not started");if(tt.getSaleEndsAt()!=null&&!now.isBefore(tt.getSaleEndsAt()))throw new ApiException(HttpStatus.CONFLICT,"SALE_ENDED","Ticket sales have ended");if(qty<tt.getMinPerOrder()||qty>tt.getMaxPerOrder())throw new ApiException(HttpStatus.BAD_REQUEST,"QUANTITY_LIMIT","Quantity for "+tt.getName()+" must be between "+tt.getMinPerOrder()+" and "+tt.getMaxPerOrder());}
+    static void validateTicketType(TicketType tt,int qty){Instant now=Instant.now();if(tt.getStatus()!=Enums.TicketTypeStatus.ACTIVE)throw new ApiException(HttpStatus.CONFLICT,"TICKET_TYPE_CLOSED","Ticket type is not on sale");if(tt.getSaleStartsAt()!=null&&now.isBefore(tt.getSaleStartsAt()))throw new ApiException(HttpStatus.CONFLICT,"SALE_NOT_STARTED","Ticket sales have not started");if(tt.getSaleEndsAt()!=null&&!now.isBefore(tt.getSaleEndsAt()))throw new ApiException(HttpStatus.CONFLICT,"SALE_ENDED","Ticket sales have ended");if(qty<tt.getMinPerOrder()||qty>tt.getMaxPerOrder())throw new ApiException(HttpStatus.BAD_REQUEST,"QUANTITY_LIMIT","Quantity for "+tt.getName()+" must be between "+tt.getMinPerOrder()+" and "+tt.getMaxPerOrder());}
 }

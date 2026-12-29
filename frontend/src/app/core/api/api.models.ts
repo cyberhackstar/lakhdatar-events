@@ -1,6 +1,8 @@
 import { BrandConfig } from '../branding/branding.model';
 
-export interface CartLine { ticketTypeId: string; quantity: number; seats?: string[]; }
+export interface GroupShare { invite: string; spot: number }
+export interface GroupPlan { invite: string; slug: string; ticketTypeId: string; expiresAt: string; spots: ('OPEN'|'PENDING'|'CONFIRMED')[] }
+export interface CartLine { group?: GroupShare; ticketTypeId: string; quantity: number; seats?: string[]; }
 
 export interface TicketTypeView {
   regularPriceMinor?: number;

@@ -31,7 +31,7 @@ app.use('/assets', (_req, res) => { res.status(404).type('text/plain').set('Cach
 // Hashed build assets are immutable.
 app.use(express.static(browserDistFolder, { maxAge: '1y', immutable: true, index: false, redirect: false }));
 
-const PRIVATE_PREFIXES = ['/checkout', '/payment', '/ticket', '/ticket-alert', '/artist-follow', '/transfer', '/recover', '/login', '/setup', '/admin', '/staff'];
+const PRIVATE_PREFIXES = ['/checkout', '/payment', '/ticket', '/ticket-alert', '/artist-follow', '/group', '/transfer', '/recover', '/login', '/setup', '/admin', '/staff'];
 
 app.use((req, res, next) => {
   const isPrivate = PRIVATE_PREFIXES.some(p => req.path === p || req.path.startsWith(p + '/'));

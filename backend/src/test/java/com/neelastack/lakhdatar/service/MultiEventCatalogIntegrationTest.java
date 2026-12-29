@@ -609,4 +609,63 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThrows(ApiException.class,()->follows.manage(token,true));
         follows.stop();
     }
+
+    @Autowired private GroupBookingService groups;
+
+    private OrderService.CheckoutRequest groupRequest(Event e,TicketType t,int quantity) {
+        String key=UUID.randomUUID().toString();
+        return new OrderService.CheckoutRequest(e.getPublicId(),"Buyer",key+"@example.org","9876543210",
+                key,List.of(new OrderService.CheckoutItem(t.getPublicId(),quantity,null)),key,null,10000L*quantity);
+    }
+
+    @Test void groupSpotsProtectInventoryAndSettleIndependently() {
+        var e=event(organizer("groups"),"concert",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
+        var t=type(e,"GA",10000,12);
+        var other=type(e,"Other",10000,12);
+        var plan=groups.create(e.getPublicId(),t.getPublicId(),3,UUID.randomUUID().toString());
+        var one=new GroupBookingService.Share(plan.invite(),1);
+        var two=new GroupBookingService.Share(plan.invite(),2);
+        assertEquals(List.of("OPEN","OPEN","OPEN"),plan.spots());
+        assertEquals(0,types.findById(t.getId()).orElseThrow().getReservedQuantity());
+        assertThrows(ApiException.class,()->checkout.checkout(groupRequest(e,other,1),one));
+        assertEquals(0,types.findById(other.getId()).orElseThrow().getReservedQuantity());
+        assertThrows(ApiException.class,()->checkout.checkout(groupRequest(e,t,2),one));
+        var buyer=groupRequest(e,t,1);
+        var first=checkout.checkout(buyer,one);
+        assertEquals(first.orderNumber(),checkout.checkout(buyer,one).orderNumber());
+        assertThrows(ApiException.class,()->checkout.checkout(buyer,two));
+        assertThrows(ApiException.class,()->checkout.checkout(groupRequest(e,t,1),one));
+        assertEquals(1,types.findById(t.getId()).orElseThrow().getReservedQuantity());
+        var second=checkout.checkout(groupRequest(e,t,1),two);
+        assertNotEquals(first.orderNumber(),second.orderNumber());
+        var payment=payments.findByProviderOrderId(first.providerOrderId()).orElseThrow();
+        var captured=new PaymentGatewayProvider.ProviderPayment("test-"+UUID.randomUUID(),
+                first.providerOrderId(),10000L,"INR","captured",null,0,null,true);
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),captured).status());
+        assertEquals(List.of("CONFIRMED","PENDING","OPEN"),groups.view(plan.invite()).spots());
+        assertThrows(ApiException.class,()->checkout.checkout(groupRequest(e,t,1),one));
+        jdbc.update("update group_booking_spots set expires_at=now()-interval '1 minute' where invite=?",plan.invite());
+        assertThrows(ApiException.class,()->groups.view(plan.invite()));
+        assertThrows(ApiException.class,()->checkout.checkout(groupRequest(e,t,1),new GroupBookingService.Share(plan.invite(),3)));
+        assertEquals(1,types.findById(t.getId()).orElseThrow().getReservedQuantity());
+    }
+
+    @Test void competingBuyersCanOnlyStartOneCheckoutForTheSameSpot() throws Exception {
+        var e=event(organizer("race"),"concert",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
+        var t=type(e,"Floor",10000,12);
+        var plan=groups.create(e.getPublicId(),t.getPublicId(),2,UUID.randomUUID().toString());
+        var share=new GroupBookingService.Share(plan.invite(),1);
+        var start=new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<String> buy=()->{
+            start.await(10,java.util.concurrent.TimeUnit.SECONDS);
+            try { checkout.checkout(groupRequest(e,t,1),share); return "OK"; }
+            catch(ApiException ex) { return ex.code(); }
+        };
+        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var a=pool.submit(buy);
+            var b=pool.submit(buy);
+            assertEquals(java.util.Set.of("OK","GROUP_UNAVAILABLE"),java.util.Set.of(a.get(),b.get()));
+        }
+        assertEquals(1,types.findById(t.getId()).orElseThrow().getReservedQuantity());
+    }
 }
