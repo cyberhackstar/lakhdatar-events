@@ -1,6 +1,6 @@
-import { Component, inject, Input, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, Input, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Observable, Subscription } from 'rxjs';
+import { Observable, of, Subscription, switchMap } from 'rxjs';
 import { Artist, ArtistOption } from '../../core/api/api.models';
 import { ApiService } from '../../core/api/api.service';
 
@@ -55,6 +55,7 @@ export class ArtistPanelComponent implements OnChanges, OnDestroy {
   busy = false;
   notice = '';
   private api = inject(ApiService);
+  private readonly view = inject(ChangeDetectorRef);
   private pending?: Subscription;
 
   ngOnChanges(changes:SimpleChanges) {
@@ -62,7 +63,7 @@ export class ArtistPanelComponent implements OnChanges, OnDestroy {
       this.pending?.unsubscribe();
       this.draft=null;
       this.options=[];
-      this.load('');
+      this.load();
     }
   }
   ngOnDestroy() { this.pending?.unsubscribe(); }
@@ -73,21 +74,33 @@ export class ArtistPanelComponent implements OnChanges, OnDestroy {
   save(a:Artist) { this.write(this.api.saveArtist(this.eventId,a)); }
   toggle(item:ArtistOption) { this.write(this.api.changeLineup(this.eventId,item.artist.id,!item.selected)); }
 
-  private load(message:string) {
-    this.busy=true;
-    this.notice='Loading lineup…';
-    this.pending=this.api.artistOptions(this.eventId).subscribe({
-      next:items=>{this.options=items;this.busy=false;this.notice=message;},
-      error:()=>{this.busy=false;this.notice=message+' Could not refresh artists. Reload this page.';}
-    });
-  }
   private write(request:Observable<unknown>) {
-    if (this.locked || this.busy) return;
+    if (!this.locked && !this.busy) this.load(request);
+  }
+
+  private load(write?:Observable<unknown>) {
     this.busy=true;
-    this.notice='Saving…';
-    this.pending=request.subscribe({
-      next:()=>{this.draft=null;this.load('Saved.');},
-      error:err=>{this.busy=false;this.notice=err.error?.message || 'Could not save artist.';}
+    this.notice=write ? 'Saving…' : 'Loading lineup…';
+    let saved=false;
+    this.pending=(write ?? of(null)).pipe(
+      switchMap(()=>{
+        saved=!!write;
+        this.draft=null;
+        return this.api.artistOptions(this.eventId);
+      })
+    ).subscribe({
+      next:items=>{
+        this.options=items;
+        this.busy=false;
+        this.notice=saved ? 'Saved.' : '';
+        this.view.markForCheck();
+      },
+      error:err=>{
+        this.busy=false;
+        this.notice=write && !saved ? err.error?.message || 'Could not save artist.'
+          : (saved ? 'Saved. ' : '')+'Could not refresh artists. Reload this page.';
+        this.view.markForCheck();
+      }
     });
   }
 }
