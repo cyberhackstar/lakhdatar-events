@@ -28,7 +28,7 @@ export function calendarFile(e: Pick<EventView, 'id'|'name'|'startsAt'|'endsAt'|
   if (!Number.isFinite(start.getTime())) return null;
   const location = [e.venueName, e.venueAddress, e.city].filter(Boolean).join(', ');
   return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Neelastack//Events//EN', 'BEGIN:VEVENT',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//neelaEvents//Calendar//EN', 'BEGIN:VEVENT',
     'UID:' + escapeText(e.id) + '@events.neelastack.com', 'DTSTAMP:' + utc(new Date()),
     'DTSTART:' + utc(start), ...(end && end > start ? ['DTEND:' + utc(end)] : []),
     'SUMMARY:' + escapeText(e.name), ...(location ? ['LOCATION:' + escapeText(location)] : []),

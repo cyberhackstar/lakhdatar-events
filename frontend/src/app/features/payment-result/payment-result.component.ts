@@ -14,14 +14,14 @@ import { BrandMarkComponent } from '../../shared/brand-mark.component';
     <div class="success-page">
       <div class="success-glow"></div>
       <main *ngIf="result as r; else missing" class="success-card" [class.pending]="isPending(r)">
-        <a routerLink="/" class="result-brand" aria-label="Neelastack Events home"><lk-brand-mark label="Events" [height]="48" /></a>
+        <a routerLink="/" class="result-brand" aria-label="neelaEvents home"><lk-brand-mark label="Events" [height]="48" /></a>
         <ng-container *ngIf="isConfirmed(r); else recoveryState">
           <div class="check">✓</div>
           <div class="eyebrow">Payment confirmed</div>
           <h1>Your evening is booked.</h1>
           <p>Order <strong>{{ r.orderNumber }}</strong> is confirmed. <ng-container *ngIf="r.tickets.length">Your digital QR ticket{{ r.tickets.length > 1 ? 's' : '' }} {{ r.tickets.length > 1 ? 'are' : 'is' }} ready.</ng-container><ng-container *ngIf="!r.tickets.length">Ticket links are not included in this payment return. Recover your tickets using this order number and the same email used at checkout. Do not pay again.</ng-container></p>
 
-          <div class="order-chip"><span>NEELASTACK ORDER NUMBER</span><strong>{{ r.orderNumber }}</strong><button type="button" (click)="copyOrder()">{{ copied ? 'Copied' : 'Copy' }}</button></div>
+          <div class="order-chip"><span>neelaEvents order number</span><strong>{{ r.orderNumber }}</strong><button type="button" (click)="copyOrder()">{{ copied ? 'Copied' : 'Copy' }}</button></div>
           <div class="order-chip" *ngIf="r.transactionId"><span>PAYMENT TRANSACTION ID</span><strong>{{ r.transactionId }}</strong><button type="button" (click)="copyTransaction()">{{ transactionCopied ? 'Copied' : 'Copy' }}</button></div>
 
           <div class="ticket-list">
@@ -41,14 +41,14 @@ import { BrandMarkComponent } from '../../shared/brand-mark.component';
           <h1>{{ isCancelled(r) ? 'Your payment was not completed.' : 'Your payment needs a moment.' }}</h1>
           <p *ngIf="isCancelled(r)">Order <strong>{{ r.orderNumber }}</strong> was returned from the payment gateway without a confirmed payment. <strong>No ticket has been issued for this attempt.</strong></p>
           <p *ngIf="!isCancelled(r)">Order <strong>{{ r.orderNumber }}</strong> was received, but the server has not confirmed a successful payment yet. <strong>Do not make another payment.</strong></p>
-          <div class="notice">Use your Neelastack order number or payment transaction ID together with the checkout email on the recovery page. Do not start another payment while this order is being reconciled.</div>
-          <div class="order-chip"><span>NEELASTACK ORDER NUMBER</span><strong>{{ r.orderNumber }}</strong><button type="button" (click)="copyOrder()">{{ copied ? 'Copied' : 'Copy' }}</button></div>
+          <div class="notice">Use your neelaEvents order number or payment transaction ID together with the checkout email on the recovery page. Do not start another payment while this order is being reconciled.</div>
+          <div class="order-chip"><span>neelaEvents order number</span><strong>{{ r.orderNumber }}</strong><button type="button" (click)="copyOrder()">{{ copied ? 'Copied' : 'Copy' }}</button></div>
           <div class="order-chip" *ngIf="r.transactionId"><span>PAYMENT TRANSACTION ID</span><strong>{{ r.transactionId }}</strong><button type="button" (click)="copyTransaction()">{{ transactionCopied ? 'Copied' : 'Copy' }}</button></div>
           <div class="actions"><a class="primary" routerLink="/recover" [queryParams]="{order:r.orderNumber}">Recovery options</a><a routerLink="/">Back to event</a></div>
         </ng-template>
       </main>
       <ng-template #missing>
-        <main class="success-card missing"><a routerLink="/" class="result-brand" aria-label="Neelastack Events home"><lk-brand-mark label="Events" [height]="48" /></a><div class="eyebrow">Payment / ticket recovery</div><h1>Check your order.</h1><p>Return here after a payment interruption or use your order number and checkout email to recover your ticket.</p><a class="primary" routerLink="/recover">Recover my ticket</a></main>
+        <main class="success-card missing"><a routerLink="/" class="result-brand" aria-label="neelaEvents home"><lk-brand-mark label="Events" [height]="48" /></a><div class="eyebrow">Payment / ticket recovery</div><h1>Check your order.</h1><p>Return here after a payment interruption or use your order number and checkout email to recover your ticket.</p><a class="primary" routerLink="/recover">Recover my ticket</a></main>
       </ng-template>
     </div>
   `,
@@ -127,7 +127,7 @@ export class PaymentResultComponent implements OnInit, OnDestroy {
   async shareTicket(ticketId: string, ticketNumber: string, accessToken: string): Promise<void> {
     const url = `${location.origin}/ticket/${encodeURIComponent(ticketId)}#access=${encodeURIComponent(accessToken)}`;
     try {
-      if (navigator.share) await navigator.share({ title: `Ticket ${ticketNumber}`, text: `Your Neelastack Events ticket ${ticketNumber}`, url });
+      if (navigator.share) await navigator.share({ title: `Ticket ${ticketNumber}`, text: `Your neelaEvents ticket ${ticketNumber}`, url });
       else await navigator.clipboard.writeText(url);
     } catch { /* cancelled / unavailable */ }
   }

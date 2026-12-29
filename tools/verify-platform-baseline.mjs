@@ -46,7 +46,7 @@ const expected = {
   tslib: "2.8.1",
   "zone.js": "0.15.1",
 };
-const supportedExpressSpecs = new Set(["4.22.2", "^4.22.2", "^5.2.1"]);
+const supportedExpressSpecs = new Set(["4.22.3", "^4.22.3", "^5.2.1"]);
 const supportedExpressTypesSpecs = new Set(["4.17.21", "^4.17.21", "^5.0.6"]);
 const problems = [];
 for (const [name, spec] of Object.entries(expected))
@@ -86,7 +86,7 @@ if (
   problems.push("Angular unit-test runner baseline mismatch");
 if (!ci.includes("npm audit --audit-level=high"))
   problems.push("CI full frontend dependency audit missing");
-if (pkg.overrides?.qs !== "6.16.0") problems.push("qs override mismatch");
+if (pkg.overrides?.qs !== "6.17.2") problems.push("qs override mismatch");
 if (pkg.overrides?.piscina !== "5.3.2")
   problems.push("piscina security override mismatch");
 if (pkg.overrides?.["http-errors@2.0.1"]?.inherits !== "2.0.4")
@@ -235,8 +235,12 @@ if (!edgeDockerfile.includes("grep -Fq 'pid /tmp/nginx.pid;'"))
   problems.push("edge Docker build-time pid regression guard missing");
 if (!ci.includes("npm audit --omit=dev --audit-level=high"))
   problems.push("CI production dependency audit mismatch");
-if (!ci.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"))
-  problems.push("CI production dependency install mismatch");
+if (!ci.includes("npm audit --audit-level=high --package-lock-only") ||
+    !ci.includes("npm audit --omit=dev --audit-level=high --package-lock-only"))
+  problems.push("Both dependency audits must use the checked-in lockfile");
+if (!ci.includes("for service in backend web edge; do") ||
+    !ci.includes("trivy image --scanners vuln,secret --severity CRITICAL,HIGH --exit-code 1"))
+  problems.push("Required release image scans missing");
 if (!ci.includes("node-version-file: .nvmrc"))
   problems.push("CI Node baseline file mismatch");
 if (!ci.includes("fetch-depth: 0"))
@@ -268,7 +272,7 @@ if ((ci.match(/provenance: true/g) ?? []).length !== 3 ||
   problems.push("All three release images must retain BuildKit provenance and SBOM attestations");
 if (!ci.includes("cosign sign --yes") || !ci.includes("cosign verify --certificate-identity "))
   problems.push("CI must sign and verify all immutable release images with Cosign");
-if (!ci.includes("needs: [backend, frontend, security, codeql]"))
+if (!ci.includes("needs: [backend, frontend, security, codeql, e2e-harness]"))
   problems.push("Release image publication must wait for backend, frontend, security, and CodeQL jobs");
 if (!qualificationWorkflow.includes("staging-release-identity:") ||
     !qualificationWorkflow.includes("/home/ubuntu/apps/lakhdatar-events-staging/.deploy-current") ||

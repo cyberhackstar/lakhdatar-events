@@ -42,8 +42,6 @@ jobs:
         run: npm run selftest
 
   security:
-    # Runs on PR/push and as the weekly security sweep. Keeping the sweep here avoids a second workflow.
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -98,20 +96,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITLEAKS_ENABLE_COMMENTS: "false"
-      - name: Verify frontend dependency lock before install
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Audit both dependency trees directly from the lockfile
         working-directory: frontend
-        run: npm run verify:dependencies
-      - name: Frontend full dependency security audit
-        working-directory: frontend
-        # DevDependencies participate in the build/test supply chain and are therefore audited
-        # separately from the production runtime dependency audit below.
-        run: npm ci --ignore-scripts --no-audit --no-fund && npm audit --audit-level=high
-      - name: Frontend production dependency audit
-        working-directory: frontend
-        # Audit the dependency tree that is actually shipped in the production SSR image.
-        # The Docker runtime stage installs only production dependencies; the full build/test
-        # supply chain is audited separately immediately above.
-        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm audit --omit=dev --audit-level=high
+        run: |
+          npm audit --audit-level=high --package-lock-only
+          npm audit --omit=dev --audit-level=high --package-lock-only
       - name: Filesystem vulnerability and misconfiguration scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -200,7 +192,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Verify Neelastack stability baseline
+      - name: Verify neelaEvents stability baseline
         working-directory: frontend
         run: npm run verify:baseline
       - name: Verify frontend dependency lock
@@ -218,7 +210,7 @@ jobs:
           set -euo pipefail
           test -f dist/frontend/server/server.mjs
           test -f dist/frontend/browser/assets/og-default.png
-          test -s dist/frontend/browser/assets/neelastack-logo.png
+          test -s dist/frontend/browser/assets/neelaEvents.svg
           if grep -rl "localhost:8081" dist/frontend/browser; then
             echo "Dev API URL leaked into production bundle" >&2
             exit 1
@@ -250,7 +242,7 @@ jobs:
           exit 1
 
   docker:
-    needs: [backend, frontend, security, codeql]
+    needs: [backend, frontend, security, codeql, e2e-harness]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -366,59 +358,19 @@ jobs:
           cache: true
           token: ${{ github.token }}
 
-      - name: Scan backend image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - name: Scan all release images before signing
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ github.token }}
-        with:
-          image-ref: ghcr.io/${{ github.repository_owner }}/lakhdatar-backend:${{ github.sha }}
-          format: table
-          severity: CRITICAL,HIGH
-          ignore-unfixed: false
-          exit-code: "1"
-          timeout: 15m0s
-          scanners: vuln,secret
-          vuln-type: os,library
-          version: v0.70.0
-          skip-setup-trivy: true
-          cache: true
-
-      - name: Scan web image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_USERNAME: ${{ github.actor }}
-          TRIVY_PASSWORD: ${{ github.token }}
-        with:
-          image-ref: ghcr.io/${{ github.repository_owner }}/lakhdatar-web:${{ github.sha }}
-          format: table
-          severity: CRITICAL,HIGH
-          ignore-unfixed: false
-          exit-code: "1"
-          timeout: 15m0s
-          scanners: vuln,secret
-          vuln-type: os,library
-          version: v0.70.0
-          skip-setup-trivy: true
-          cache: true
-
-      - name: Scan edge image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_USERNAME: ${{ github.actor }}
-          TRIVY_PASSWORD: ${{ github.token }}
-        with:
-          image-ref: ghcr.io/${{ github.repository_owner }}/lakhdatar-edge:${{ github.sha }}
-          format: table
-          severity: CRITICAL,HIGH
-          ignore-unfixed: false
-          exit-code: "1"
-          timeout: 15m0s
-          scanners: vuln,secret
-          vuln-type: os,library
-          version: v0.70.0
-          skip-setup-trivy: true
-          cache: true
+          IMAGE_ROOT: ghcr.io/${{ github.repository_owner }}/lakhdatar
+        run: |
+          set -euo pipefail
+          for service in backend web edge; do
+            echo "::group::Scan $service"
+            trivy image --scanners vuln,secret --severity CRITICAL,HIGH --exit-code 1 \
+              --timeout 15m --format table "$IMAGE_ROOT-$service:$GITHUB_SHA"
+            echo "::endgroup::"
+          done
 
       - name: Generate backend GitHub artifact attestation
         if: github.event.repository.visibility == 'public'

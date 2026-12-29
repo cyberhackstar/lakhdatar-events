@@ -12,7 +12,7 @@ import { OperationsDashboard } from '../../core/api/api.models';
   template: `
     <div class="hero">
       <div>
-        <div class="eyebrow">Neelastack Events · Business Ops</div>
+        <div class="eyebrow">neelaEvents · Business Ops</div>
         <h1 class="title">Business Operations</h1>
         <p class="sub">Event-day sales, ticket activity and financial recovery signals for organizers. Infrastructure diagnosis is intentionally separated into the dedicated Monitor console.</p>
       </div>

@@ -1,4 +1,4 @@
-# Neelastack Events / Lakhdatar Events Platform
+# neelaEvents
 
 Version: `2.0.57` (**production-hardening patch candidate; not certified**)
 

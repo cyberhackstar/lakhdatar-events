@@ -161,9 +161,9 @@ public class PasswordResetService {
             MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
             helper.setFrom(from.trim());
             helper.setTo(u.getEmail());
-            helper.setSubject("Reset your Neelastack Events password");
+            helper.setSubject("Reset your neelaEvents password");
             helper.setText("Hi " + safe(u.getFullName()) + ",\n\n"
-                    + "A password reset was requested for your Neelastack Events account.\n\n"
+                    + "A password reset was requested for your neelaEvents account.\n\n"
                     + link + "\n\n"
                     + "This one-time link expires at " + expiresAt + ". If you did not request it, you can ignore this email.\n");
             s.send(message);

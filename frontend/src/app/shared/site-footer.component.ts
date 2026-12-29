@@ -8,8 +8,8 @@ import { environment } from '../../environments/environment';
     <footer class="ftr">
       <div class="container ftr-in">
         <div class="ftr-col">
-          @if (organizerName) { <strong>{{ organizerName }}</strong><span>Tickets and events by {{ organizerName }} — powered by Neelastack</span> }
-          @else { <strong>Neelastack Events</strong><span>Event ticketing platform by Neelastack</span> }
+          @if (organizerName) { <strong>{{ organizerName }}</strong><span>Tickets and events by {{ organizerName }} — ticketing by neelaEvents</span> }
+          @else { <strong>neelaEvents</strong><span>Live events and digital tickets</span> }
         </div>
         <nav class="ftr-links" aria-label="Footer">
           <a routerLink="/events">All events</a>
@@ -20,7 +20,7 @@ import { environment } from '../../environments/environment';
           <a [href]="neelastackUrl" target="_blank" rel="noopener noreferrer">Neelastack ↗</a>
         </nav>
       </div>
-      <div class="container legal">© {{ year }} Neelastack. Event ticketing technology by Neelastack. Payments processed securely by our payment partners.</div>
+      <div class="container legal">© {{ year }} Neelastack. neelaEvents is a Neelastack product. Payments processed securely by our payment partners.</div>
     </footer>
   `,
   styles: [`

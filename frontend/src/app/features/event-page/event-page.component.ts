@@ -297,7 +297,7 @@ export class EventPageComponent implements OnInit {
         const notFound = err?.status === 404 || err?.status === 400;
         this.failure.set(notFound ? 'notfound' : 'error');
         if (this.response) this.response.status = notFound ? 404 : 503;
-        this.seo.set({ title: notFound ? 'Event not found — Neelastack Events' : 'Event unavailable — Neelastack Events', description: 'This event is not available right now.', path: '/events/' + encodeURIComponent(slug), noindex: true });
+        this.seo.set({ title: notFound ? 'Event not found — neelaEvents' : 'Event unavailable — neelaEvents', description: 'This event is not available right now.', path: '/events/' + encodeURIComponent(slug), noindex: true });
       }
     });
   }

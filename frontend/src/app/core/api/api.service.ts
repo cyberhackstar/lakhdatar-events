@@ -49,6 +49,7 @@ export class ApiService {
     const params = this.queryParams(query);
     return this.http.get<PageView<EventCard>>(`${this.base}/public/events`, { params });
   }
+  trendingEvents(city?: string) { return this.http.get<EventCard[]>(`${this.base}/public/trending-events`, { params: this.queryParams({ city }) }); }
   featuredEvents(limit = 6) { return this.http.get<PageView<EventCard>>(`${this.base}/public/events/featured`, { params: { limit } }); }
   upcomingEvents(page = 0, size = 12) { return this.http.get<PageView<EventCard>>(`${this.base}/public/events/upcoming`, { params: { page, size } }); }
   eventFacets() { return this.http.get<Facets>(`${this.base}/public/events/facets`); }

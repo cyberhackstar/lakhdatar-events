@@ -100,6 +100,10 @@ public class PublicEventService {
                 null, null, null, null, false, false), page, size), page, size);
     }
 
+    public List<EventCard> trending(String city) {
+        return toCards(catalog.trending(city), 0, 6).items();
+    }
+
     public Facets facets() {
         return new Facets(catalog.distinctCategories(), catalog.distinctCities());
     }

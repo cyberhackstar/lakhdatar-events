@@ -79,7 +79,7 @@ export const LEGAL_DOCS: Record<'privacy' | 'terms' | 'refund', Doc> = {
   selector: 'lk-legal-page', standalone: true, imports: [RouterLink, SiteFooterComponent],
   template: `
     <main class="legal-wrap">
-      <a routerLink="/" class="back">← Neelastack Events</a>
+      <a routerLink="/" class="back">← neelaEvents</a>
       <h1>{{ doc.title }}</h1>
       <p class="upd">Last updated: {{ updated }}</p>
       <p class="intro">{{ doc.intro }}</p>

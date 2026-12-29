@@ -238,8 +238,8 @@ class EnterpriseScaleContractTest {
         assertTrue(checkout.contains("-webkit-text-fill-color:#171219"));
         assertTrue(checkout.contains("maxlength=\"10\""));
         assertTrue(header.contains("[height]=\"48\""));
-        assertTrue(brandMark.contains("/assets/neelastack-logo.png"));
-        assertTrue(Files.isRegularFile(Path.of("../frontend/src/assets/neelastack-logo.png")));
+        assertTrue(brandMark.contains("/assets/neelaEvents.svg"));
+        assertTrue(Files.isRegularFile(Path.of("../frontend/src/assets/neelaEvents.svg")));
         assertTrue(csvList.contains("attendeesCsv"));
         assertTrue(login.contains("this.form.markAllAsTouched()") && login.contains("Validators.minLength(8)"));
         assertTrue(paymentResult.contains("const recoveryOrder = this.booking.getRecoveryHint();"));

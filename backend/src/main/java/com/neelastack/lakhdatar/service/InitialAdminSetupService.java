@@ -73,7 +73,7 @@ public class InitialAdminSetupService {
         Organizer organizer = new Organizer();
         organizer.setName(request.organizerName().trim());
         organizer.setSlug(slug);
-        organizer.setDescription("Organizer on the Neelastack Events platform.");
+        organizer.setDescription("Organizer on the neelaEvents platform.");
         organizer = organizers.saveAndFlush(organizer);
 
         OrganizerMember member = new OrganizerMember();

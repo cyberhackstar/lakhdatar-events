@@ -29,6 +29,51 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired private TicketReservationService reservations;
 
     
+    @Autowired private TicketRepository tickets;
+    @Autowired private OrderRepository orders;
+    @Autowired private OrderItemRepository orderItems;
+
+    @Test
+    void trendingUsesValidOnlineTicketsAndScopesByCity() {
+        String city = "City-" + UUID.randomUUID();
+        var org = organizer("chart");
+        var first = event(org, "first", Enums.EventStatus.PUBLISHED, 2, city, "Music");
+        var second = event(org, "second", Enums.EventStatus.PUBLISHED, 3, city, "Music");
+        for (var e : List.of(first, second)) {
+            var pass = type(e, "General", 10000L, 50);
+            Order order = new Order();
+            order.setOrderNumber("LK-" + UUID.randomUUID());
+            order.setEventId(e.getId());
+            order.setCustomerName("Guest");
+            order.setCustomerEmail("guest@example.com");
+            order.setTotalMinorUnits(20000L);
+            order.setStatus(Enums.OrderStatus.CONFIRMED);
+            order.setIdempotencyKey(UUID.randomUUID().toString());
+            orders.saveAndFlush(order);
+            OrderItem item = new OrderItem();
+            item.setOrderId(order.getId());
+            item.setTicketTypeId(pass.getId());
+            item.setQuantity(2);
+            item.setUnitPriceMinor(10000L);
+            item.setSubtotalMinor(20000L);
+            orderItems.saveAndFlush(item);
+            for (int i = 0; i < 2; i++) {
+                Ticket ticket = new Ticket();
+                ticket.setOrderId(order.getId());
+                ticket.setOrderItemId(item.getId());
+                ticket.setEventId(e.getId());
+                ticket.setTicketTypeId(pass.getId());
+                ticket.setTicketNumber("LK-" + UUID.randomUUID());
+                ticket.setQrCredentialHash(UUID.randomUUID().toString());
+                if (e == first && i == 0) ticket.setStatus(Enums.TicketStatus.REFUNDED);
+                tickets.saveAndFlush(ticket);
+            }
+        }
+        assertEquals(List.of(second.getSlug(), first.getSlug()),
+                publicEvents.trending(city).stream().map(PublicEventService.EventCard::slug).toList());
+        assertTrue(publicEvents.trending("Other-" + city).isEmpty());
+    }
+
     private Organizer organizer(String prefix) {
         Organizer o = new Organizer();
         o.setName(prefix + " Org");

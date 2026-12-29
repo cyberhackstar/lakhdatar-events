@@ -105,7 +105,7 @@ export class EventsBrowseComponent implements OnInit {
           from: p.get('from') || undefined, to: p.get('to') || undefined, maxPrice: num('maxPrice'), page: Math.floor(num('page') || 0), size: PAGE_SIZE };
         this.state.set('loading');
         this.seo.set({
-          title: this.query.category ? `${this.query.category} events — Neelastack Events` : 'All events — Neelastack Events',
+          title: this.query.category ? `${this.query.category} events — neelaEvents` : 'All events — neelaEvents',
           description: 'Browse upcoming live events and book tickets securely online.',
           path: '/events', noindex: this.hasFilters()
         });

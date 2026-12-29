@@ -37,7 +37,7 @@ public class TicketPdfService {
                 cs.addRect(0, page.getMediaBox().getHeight() - 92, w, 92);
                 cs.fill();
 
-                text(cs, bold, 20, margin, y - 8, safe(t.brand().organizerName(), "Neelastack Events"));
+                text(cs, bold, 20, margin, y - 8, safe(t.brand().organizerName(), "neelaEvents"));
                 text(cs, regular, 10, margin, y - 28, "Digital admission pass");
 
                 float contentY = y - 125;
@@ -82,7 +82,7 @@ public class TicketPdfService {
                 text(cs, regular, 9, margin, 148,
                         "Source: " + safe(t.source(), "ONLINE_PAYMENT"));
                 text(cs, regular, 9, margin, 132,
-                        "Technology partner: " + safe(t.brand().technologyPartnerName(), "Neelastack"));
+                        "neelaEvents by " + safe(t.brand().technologyPartnerName(), "Neelastack"));
                 text(cs, italic, 8, margin, 88,
                         "Keep this pass available on your phone. Admission is subject to event rules and ticket validity.");
             }
