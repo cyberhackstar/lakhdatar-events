@@ -1,0 +1,76 @@
+<lk-site-header />
+<main>
+  <section class="hero">
+    <div class="container split">
+      <div class="intro">
+        <div class="eyebrow">Live events · India</div>
+        <h1 class="display">Your next<br><em>night out.</em></h1>
+        <form role="search" (submit)="$event.preventDefault(); search(q.value)">
+          <select aria-label="Choose city" #location (change)="choose(location.value)">
+            <option value="" [selected]="!city()">All cities</option>
+            @if (city() && !facets().cities.includes(city())) { <option [value]="city()" selected>{{ city() }}</option> }
+            @for (c of facets().cities; track c) { <option [value]="c" [selected]="c === city()">{{ c }}</option> }
+          </select>
+          <input #q aria-label="Search events or venues" type="search" maxlength="100" placeholder="Event or venue" />
+          <button class="btn btn-primary" type="submit">Search</button>
+        </form>
+        <div class="chips" role="group" aria-label="Quick dates in India">
+          @for (p of presets; track p) { <button class="chip" type="button" (click)="search(q.value, p)">{{ p }}</button> }
+        </div>
+      </div>
+      @if (hero(); as e) {
+        <a class="poster" [routerLink]="['/events', e.slug]">
+          @if (image(e.coverImageUrl); as src) {
+            <img [src]="src" alt="" fetchpriority="high" width="800" height="600" (error)="$any($event.target).hidden = true">
+          }
+          <span class="stamp">{{ e.featured ? 'Featured' : 'Coming up' }}</span>
+          <div class="caption">
+            <span>{{ date(e.startsAt, e.timezone) }} · {{ e.city || e.venueName || 'View venue' }}</span>
+            <h2>{{ e.name }}</h2>
+            <div>@if (e.startingPriceMinor != null) { From {{ price(e.startingPriceMinor, e.currency) }} · } View event →</div>
+          </div>
+        </a>
+      } @else if (state() === 'loading') { <div class="skeleton poster"></div> }
+      @else { <a class="poster empty" routerLink="/events">Explore all events →</a> }
+    </div>
+  </section>
+  <div class="container">
+    <lk-saved-events />
+    @if (facets().categories.length) {
+      <nav class="chips categories" aria-label="Browse by category">
+        <a class="chip active" routerLink="/events" [queryParams]="{city: city() || null}">All events ↗</a>
+        @for (c of facets().categories; track c) {
+          <a class="chip" routerLink="/events" [queryParams]="{category: c, city: city() || null}">{{ c }}</a>
+        }
+      </nav>
+    }
+    @if (state() === 'loading') {
+      <div class="grid-cards" role="status" aria-label="Loading events">
+        @for (i of [1,2,3]; track i) { <div class="skeleton placeholder"></div> }
+      </div>
+    } @else if (state() === 'error') {
+      <lk-state icon="⚡" eyebrow="Connection problem" title="We couldn't load events" message="Check your connection and try again.">
+        <button class="btn btn-primary" type="button" (click)="reload()">Try again</button>
+      </lk-state>
+    } @else if (!sections().length) {
+      <lk-state icon="✦" eyebrow="Stay tuned" title="No upcoming events" message="Check back for new dates or find an existing ticket.">
+        @if (city()) { <a class="btn btn-primary" routerLink="/">Show all cities</a> }
+        <a class="btn btn-ghost" routerLink="/recover">Find my ticket</a>
+      </lk-state>
+    } @else {
+      @for (section of sections(); track section.title; let first = $first) {
+        <section class="shelf" [attr.aria-label]="section.title">
+          <h2 class="display">{{ section.title }}@if (city()) { in {{ city() }} }</h2>
+          <p>{{ section.caption }}</p>
+          <div class="grid-cards">
+            @for (e of section.cards; track e.id; let i = $index) {
+              <lk-event-card [e]="e" [priority]="first && i === 0" />
+            }
+          </div>
+        </section>
+      }
+      <div class="browse"><a class="btn btn-ghost" routerLink="/events" [queryParams]="{city: city() || null}">Browse all events →</a></div>
+    }
+  </div>
+</main>
+<lk-site-footer [organizerName]="organizerName()" />

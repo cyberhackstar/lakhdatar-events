@@ -22,7 +22,7 @@ for f in "$STAGING" "$PRODUCTION" "$PRODUCTION_HA"; do
 done
 
 # Release images must not be published if any required code/security job failed.
-grep -q 'needs: \[backend, frontend, security, codeql\]' "$CI"
+grep -q 'needs: \[backend, frontend, security, codeql, e2e-harness\]' "$CI"
 
 # All images keep BuildKit provenance/SBOM and mandatory keyless Cosign signing.
 [[ "$(grep -c 'provenance: true' "$CI")" -eq 3 ]]

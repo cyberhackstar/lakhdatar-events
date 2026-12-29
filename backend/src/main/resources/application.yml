@@ -276,7 +276,7 @@ app:
   mfa:
     required-for-privileged: ${MFA_REQUIRED_FOR_PRIVILEGED:false}
     encryption-key: ${MFA_ENCRYPTION_KEY:}
-    issuer: ${MFA_ISSUER:Neelastack Events}
+    issuer: ${MFA_ISSUER:neelaEvents}
   # Canonical public origin used for sitemap/robots. Never derived from request headers.
   public-base-url: ${PUBLIC_BASE_URL:https://events.neelastack.com}
   bootstrap:

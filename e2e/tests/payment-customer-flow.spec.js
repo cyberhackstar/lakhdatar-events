@@ -9,7 +9,7 @@ const STAGING_ORIGIN = 'https://staging-events.neelastack.com';
 const CHECK_DEFS = [
   { id: 'sandbox_payment', name: 'A Cashfree sandbox payment reaches CONFIRMED' },
   { id: 'exactly_one_ticket', name: 'Exactly one ticket is issued for the paid order' },
-  { id: 'order_number_display', name: 'Payment result displays the Neelastack order number' },
+  { id: 'order_number_display', name: 'Payment result displays the neelaEvents order number' },
   { id: 'transaction_id_display', name: 'Payment result displays the verified provider transaction ID' },
   { id: 'ticket_email_references', name: 'Ticket email contains the order number and provider transaction ID' },
   { id: 'same_email_recovery', name: 'Ticket recovery succeeds with the same checkout email' },
@@ -439,14 +439,14 @@ test.describe('automated staging customer payment qualification', () => {
         throw new QualificationError('The server-side payment verification did not reach the customer-visible confirmed state.');
       }
 
-      const orderChip = page.locator('.order-chip').filter({ hasText: 'NEELASTACK ORDER NUMBER' });
+      const orderChip = page.locator('.order-chip').filter({ hasText: 'neelaEvents order number' });
       const orderLabelVisible = await orderChip.isVisible().catch(() => false);
       const orderNumber = (await orderChip.locator('strong').innerText().catch(() => '')).trim();
       guard(orderLabelVisible && Boolean(orderNumber),
-        'The confirmed payment result did not display a Neelastack order number.');
+        'The confirmed payment result did not display a neelaEvents order number.');
       report.facts = { orderNumberDisplayed: true };
       await markPass('sandbox_payment', 'Cashfree sandbox returned and the application displayed a confirmed payment.');
-      await markPass('order_number_display', 'The confirmed payment result displays a non-empty Neelastack order number.');
+      await markPass('order_number_display', 'The confirmed payment result displays a non-empty neelaEvents order number.');
 
       activeCheck = 'replay_safety';
       await setStep('repeat_verification_and_check_replay_safety');

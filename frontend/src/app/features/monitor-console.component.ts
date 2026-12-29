@@ -41,7 +41,7 @@ interface Incident {
       <main class="content">
         <header class="topbar">
           <div>
-            <div class="eyebrow">Neelastack Platform · SRE Control Plane</div>
+            <div class="eyebrow">neelaEvents · SRE Control Plane</div>
             <h1>Production Monitor</h1>
             <p>Infrastructure diagnosis, recovery queues and searchable operational logs. Business workflows remain on Events.</p>
           </div>

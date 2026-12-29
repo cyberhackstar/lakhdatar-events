@@ -5,7 +5,7 @@ const RESULT_PATH = path.resolve(__dirname, '../payment-flow-result.json');
 const CHECKS = [
   ['sandbox_payment', 'A Cashfree sandbox payment reaches CONFIRMED'],
   ['exactly_one_ticket', 'Exactly one ticket is issued for the paid order'],
-  ['order_number_display', 'Payment result displays the Neelastack order number'],
+  ['order_number_display', 'Payment result displays the neelaEvents order number'],
   ['transaction_id_display', 'Payment result displays the verified provider transaction ID'],
   ['ticket_email_references', 'Ticket email contains the order number and provider transaction ID'],
   ['same_email_recovery', 'Ticket recovery succeeds with the same checkout email'],

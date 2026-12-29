@@ -13,7 +13,7 @@ import { CoBrandedHeaderComponent } from '../../core/branding/co-branded-header.
     <div class="ticket-page" *ngIf="ticket as t; else status">
       <lk-co-branded-header [brand]="t.brand"></lk-co-branded-header>
       <main>
-        <div class="eyebrow">Digital admission pass</div>
+        <div class="eyebrow">neelaEvents · Digital admission pass</div>
         <div class="title-row"><div><h1>{{ t.eventName }}</h1><p>Keep this pass ready at the gate. The QR credential is unique to this ticket.</p></div><span class="valid-badge" [class.used]="t.status==='CHECKED_IN'" [class.invalid]="isInvalid(t.status)">{{statusLabel(t.status)}}</span></div>
         <div class="ticket-stage">
           <section class="ticket-main">
@@ -63,7 +63,7 @@ export class TicketComponent implements OnInit {
     this.api.ticket(id, token).subscribe({
       next: t => {
         this.ticket = t; this.loading = false; this.error = false;
-        document.title = `${t.ticketNumber} · ${t.eventName} · ${t.brand.organizerName || 'Neelastack Events'}`;
+        document.title = `${t.ticketNumber} · ${t.eventName} · ${t.brand.organizerName || 'neelaEvents'}`;
         if (printRequested) setTimeout(() => this.savePdf(), 350);
       },
       error: () => { this.loading = false; this.error = true; }
@@ -89,7 +89,7 @@ export class TicketComponent implements OnInit {
     if (!this.ticket) return;
     const url = `${location.origin}/ticket/${encodeURIComponent(this.ticket.ticketId)}#access=${encodeURIComponent(this.accessToken)}`;
     try {
-      if (navigator.share) await navigator.share({ title: `Ticket ${this.ticket.ticketNumber}`, text: `Your Neelastack Events ticket ${this.ticket.ticketNumber}`, url });
+      if (navigator.share) await navigator.share({ title: `Ticket ${this.ticket.ticketNumber}`, text: `Your neelaEvents ticket ${this.ticket.ticketNumber}`, url });
       else await navigator.clipboard.writeText(url);
     } catch { /* user cancelled or share/clipboard is unavailable */ }
   }

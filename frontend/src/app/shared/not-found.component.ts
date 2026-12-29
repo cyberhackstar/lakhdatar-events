@@ -24,4 +24,4 @@ import { RouterLink } from '@angular/router';
     a span{margin-left:8px;font-size:16px}
   `]
 })
-export class NotFoundComponent { constructor(){document.title="Page not found · Neelastack Events";} }
+export class NotFoundComponent { constructor(){document.title="Page not found · neelaEvents";} }

@@ -57,6 +57,33 @@ public class EventCatalogRepository {
         return new Page(rows, total);
     }
 
+    /** Rank future public events by valid online tickets issued during the last seven days.
+     * Keep ticket counts private and limit the second query to the ranked IDs. */
+    public Page trending(String city) {
+        Instant now = Instant.now();
+        Map<String, Object> params = new HashMap<>();
+        String filter = where(new Criteria(null, null, city, null, null, now, null, null, null, false, false), params);
+        var ranking = em.createQuery("select e.id" + FROM + " join Ticket t on t.eventId = e.id " + filter
+                + " and t.createdAt between :since and :until and t.source = :source and t.status in :valid"
+                + " group by e.id, e.startsAt order by count(t.id) desc, e.startsAt, e.id", Long.class);
+        params.forEach((k, v) -> ranking.setParameter(k, v));
+        List<Long> ids = ranking.setParameter("since", now.minus(java.time.Duration.ofDays(7)))
+                .setParameter("until", now).setParameter("source", Enums.TicketSource.ONLINE_PAYMENT)
+                .setParameter("valid", List.of(Enums.TicketStatus.ISSUED, Enums.TicketStatus.CHECKED_IN))
+                .setMaxResults(6).getResultList();
+        if (ids.isEmpty()) return new Page(List.of(), 0);
+
+        var details = em.createQuery("select e, v, o" + FROM + filter + " and e.id in :ids", Object[].class);
+        params.forEach((k, v) -> details.setParameter(k, v));
+        Map<Long, Row> rows = new HashMap<>();
+        for (Object[] r : details.setParameter("ids", ids).getResultList()) {
+            Event event = (Event) r[0];
+            rows.put(event.getId(), new Row(event, (Venue) r[1], (Organizer) r[2]));
+        }
+        var ordered = ids.stream().map(rows::get).filter(java.util.Objects::nonNull).toList();
+        return new Page(ordered, ordered.size());
+    }
+
     public List<String> distinctCategories() {
         return em.createQuery("select distinct e.category from Event e where e.status = :s and e.category is not null order by e.category",
                 String.class).setParameter("s", Enums.EventStatus.PUBLISHED).getResultList();

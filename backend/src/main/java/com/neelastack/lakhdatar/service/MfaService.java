@@ -60,7 +60,7 @@ public class MfaService {
 
     @Value("${app.mfa.encryption-key:}") private String encryptionKey;
     @Value("${app.mfa.required-for-privileged:false}") private boolean requiredForPrivileged;
-    @Value("${app.mfa.issuer:Neelastack Events}") private String issuer;
+    @Value("${app.mfa.issuer:neelaEvents}") private String issuer;
     @Value("${app.worker.enabled:true}") private boolean workerEnabled;
 
     public record Enrollment(String secret, String otpauthUri, String qrDataUri) {}

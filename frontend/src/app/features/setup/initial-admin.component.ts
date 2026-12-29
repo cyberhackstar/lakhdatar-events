@@ -11,7 +11,7 @@ import { ApiService } from '../../core/api/api.service';
   template: `
     <main class="setup-shell">
       <section class="setup-card" *ngIf="!loading && !completed; else state">
-        <div class="eyebrow">Neelastack Events · Secure setup</div>
+        <div class="eyebrow">neelaEvents · Secure setup</div>
         <h1>Create the first administrator.</h1>
         <p class="muted">This is a one-time production provisioning flow. It creates the platform administrator and the first organizer owner. No sample event is created.</p>
         <div class="notice" *ngIf="!enabled">Initial administrator setup is currently disabled by the server.</div>
@@ -29,7 +29,7 @@ import { ApiService } from '../../core/api/api.service';
       </section>
       <ng-template #state>
         <section class="setup-card">
-          <div class="eyebrow">Neelastack Events</div>
+          <div class="eyebrow">neelaEvents</div>
           <h1>{{ completed ? 'Setup is already complete.' : 'Checking secure setup…' }}</h1>
           <p class="muted" *ngIf="completed">The initial administrator flow is permanently closed for this installation.</p>
           <a *ngIf="completed" routerLink="/login" class="primary">Continue to login</a>

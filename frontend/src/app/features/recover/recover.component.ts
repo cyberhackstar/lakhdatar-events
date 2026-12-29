@@ -16,23 +16,23 @@ import { finalize, timeout } from 'rxjs';
     <div class="recover-page">
       <div class="recover-orbit"></div>
       <main class="recover-card">
-        <a routerLink="/" class="recover-brand" aria-label="Neelastack Events home"><lk-brand-mark label="Events" [height]="48" /></a>
+        <a routerLink="/" class="recover-brand" aria-label="neelaEvents home"><lk-brand-mark label="Events" [height]="48" /></a>
         <a routerLink="/" class="back">← All events</a>
         <div class="eyebrow">Ticket recovery</div>
         <h1>Find your ticket.</h1>
-        <p>Use your Neelastack order number or the Cashfree transaction ID, plus the same email used at checkout.</p>
+        <p>Use your neelaEvents order number or the Cashfree transaction ID, plus the same email used at checkout.</p>
         <div class="privacy-note"><span>✓</span><p>Ticket access is revealed only after your order reference and checkout email match our records.</p></div>
         <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
           <label for="orderNumber">Order number / transaction ID <span class="required" aria-hidden="true">*</span><input id="orderNumber" formControlName="orderNumber" placeholder="LK-XXXXXXXXXXXX or transaction ID" autocomplete="off" maxlength="255" required [attr.aria-invalid]="form.controls.orderNumber.touched && form.controls.orderNumber.invalid" /></label>
           <label for="email">Email <span class="required" aria-hidden="true">*</span><input id="email" formControlName="email" type="email" placeholder="you@example.com" autocomplete="email" maxlength="255" required [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid" /></label>
-          <small class="field-error" *ngIf="form.controls.orderNumber.touched && form.controls.orderNumber.invalid">Enter your Neelastack order number or provider transaction ID.</small>
+          <small class="field-error" *ngIf="form.controls.orderNumber.touched && form.controls.orderNumber.invalid">Enter your neelaEvents order number or provider transaction ID.</small>
           <small class="field-error" *ngIf="form.controls.email.touched && form.controls.email.invalid">Enter the same email address used during checkout.</small>
           <div class="error" *ngIf="error" role="alert">{{error}}</div>
           <button [disabled]="form.invalid || loading" type="submit">{{loading?'Checking secure records…':'Recover tickets'}} <span>→</span></button>
         </form>
         <div class="found" *ngIf="result as r">
           <div class="found-head"><strong>{{r.tickets.length ? r.tickets.length + ' ticket' + (r.tickets.length > 1 ? 's' : '') + ' found' : statusTitle(r.status)}}</strong><span>{{r.eventName}}</span></div>
-          <p class="status-copy"><strong>Neelastack order number:</strong> {{r.orderNumber}} <button class="copy-ref" type="button" (click)="copyOrderNumber()">{{orderCopied ? 'Copied' : 'Copy'}}</button></p>
+          <p class="status-copy"><strong>neelaEvents order number:</strong> {{r.orderNumber}} <button class="copy-ref" type="button" (click)="copyOrderNumber()">{{orderCopied ? 'Copied' : 'Copy'}}</button></p>
           <p class="status-copy" *ngIf="r.transactionId"><strong>Payment transaction ID:</strong> {{r.transactionId}} <button class="copy-ref" type="button" (click)="copyTransactionId()">{{transactionCopied ? 'Copied' : 'Copy'}}</button></p>
           <p class="status-copy" *ngIf="!r.tickets.length">{{statusMessage(r.status)}} Do not make another payment for the same order.</p>
           <div class="error" *ngIf="resumeError" role="alert">{{resumeError}}</div>
@@ -106,7 +106,7 @@ export class RecoverComponent implements OnInit {
   async shareTicket(ticketId: string, ticketNumber: string, accessToken: string): Promise<void> {
     const url = `${location.origin}/ticket/${encodeURIComponent(ticketId)}#access=${encodeURIComponent(accessToken)}`;
     try {
-      if (navigator.share) await navigator.share({ title: `Ticket ${ticketNumber}`, text: `Your Neelastack Events ticket ${ticketNumber}`, url });
+      if (navigator.share) await navigator.share({ title: `Ticket ${ticketNumber}`, text: `Your neelaEvents ticket ${ticketNumber}`, url });
       else await navigator.clipboard.writeText(url);
     } catch { /* cancelled / unavailable */ }
   }

@@ -42,7 +42,7 @@ public class SmtpInviteMailer implements InviteMailer {
         SimpleMailMessage m = new SimpleMailMessage();
         m.setFrom(from);
         m.setTo(toEmail);
-        m.setSubject("You have been invited to " + organizerName + " on Neelastack Events");
+        m.setSubject("You have been invited to " + organizerName + " on neelaEvents");
         m.setText("Hi " + name + ",\n\n"
                 + organizerName + " added you to their event team. Set your password to get started:\n\n"
                 + link + "\n\n"

@@ -27,7 +27,7 @@ declare global {
   template: `
     <div class="checkout-page">
       <header class="checkout-header">
-        <a routerLink="/" class="wordmark" aria-label="Neelastack Events home"><lk-brand-mark label="Events" [height]="48" /></a>
+        <a routerLink="/" class="wordmark" aria-label="neelaEvents home"><lk-brand-mark label="Events" [height]="48" /></a>
         <div class="secure"><span class="secure-dot"></span> SECURE CHECKOUT</div>
       </header>
 
@@ -73,7 +73,7 @@ declare global {
               <span>{{ paymentButtonLabel }}</span>
               <span>→</span>
             </button>
-            <div class="gateway-note">Payments are processed securely by {{ event?.paymentProvider === 'CASHFREE' ? 'Cashfree' : 'Razorpay' }}. Your card / UPI credentials are never handled by {{ event?.organizer?.name || "the organizer" }} or Neelastack.</div>
+            <div class="gateway-note">Payments are processed securely by {{ event?.paymentProvider === 'CASHFREE' ? 'Cashfree' : 'Razorpay' }}. Your card / UPI credentials are never handled by {{ event?.organizer?.name || "the organizer" }} or neelaEvents.</div>
             <div class="partner-note">Powered by <a href="https://neelastack.com" target="_blank" rel="noopener noreferrer">Neelastack</a></div>
           </form>
         </section>
@@ -250,7 +250,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
       try {
         const razorpay = new window.Razorpay({
           key: response.providerPublicKey, amount: response.amountMinorUnits, currency: response.currency,
-          name: this.event?.organizer?.name || this.event?.brand?.organizerName || 'Neelastack Events',
+          name: this.event?.organizer?.name || this.event?.brand?.organizerName || 'neelaEvents',
           description: this.event?.name || 'Event ticket', order_id: response.providerOrderId,
           handler: (result: any) => this.verifyPayment(result),
           modal: { ondismiss: () => { this.paymentModalOpen = false; this.paymentState = 'idle'; } },

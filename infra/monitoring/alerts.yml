@@ -34,14 +34,14 @@ groups:
         for: 2m
         labels: {severity: critical, service: public-edge}
         annotations:
-          summary: Public Neelastack Events endpoint is unavailable
+          summary: Public neelaEvents endpoint is unavailable
           description: At least one synthetic public endpoint probe has been failing for more than two minutes.
       - alert: LakhdatarPublicApiDown
         expr: lakhdatar:public_api_probe_success:5m < 1
         for: 2m
         labels: {severity: critical, service: public-api}
         annotations:
-          summary: Public Neelastack Events API is unavailable
+          summary: Public neelaEvents API is unavailable
           description: The critical public events API synthetic probe has been failing for more than two minutes.
       - alert: LakhdatarBusinessMetricRefreshErrors
         expr: increase(lakhdatar_observability_refresh_errors_total[10m]) > 0

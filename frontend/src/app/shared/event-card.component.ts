@@ -1,4 +1,5 @@
-import { Component, Input } from '@angular/core';
+import { SavedEvents } from './saved-events';
+import { Component, Input, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { EventCard } from '../core/api/api.models';
 import { SALES_LABEL, canBook, eventDay, eventMonth, eventTime, eventWeekday, rupees, safeImage } from '../core/format';
@@ -23,9 +24,15 @@ import { SALES_LABEL, canBook, eventDay, eventMonth, eventTime, eventWeekday, ru
         </div>
       </div>
     </a>
+    <button type="button" class="save" [attr.aria-label]="'Save ' + e.name" [attr.aria-pressed]="saved.has(e.slug)" (click)="saved.toggle(e)">
+      <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" [attr.fill]="saved.has(e.slug) ? 'currentColor' : 'none'" aria-hidden="true"><path d="M5 4Q5 3 6 3H18Q19 3 19 4V21L12 16L5 21Z"/></svg>
+    </button>
   `,
   styles: [`
-    :host{display:block}
+    :host{display:block;position:relative}
+    .save{position:absolute;right:16px;bottom:56px;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--gold-2);cursor:pointer}
+    .save:hover,.save[aria-pressed=true]{border-color:var(--gold)}
+    h3,.meta,.cat{padding-right:54px;overflow-wrap:anywhere}
     .card{display:flex;flex-direction:column;height:100%;text-decoration:none;color:inherit;border-radius:var(--radius);overflow:hidden;background:var(--surface);border:1px solid var(--line);transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease}
     .card:hover{transform:translateY(-4px);border-color:rgba(212,166,78,.45);box-shadow:0 24px 60px rgba(0,0,0,.45)}
     .media{position:relative;aspect-ratio:16/10;background:#15121a;overflow:hidden}
@@ -47,6 +54,7 @@ import { SALES_LABEL, canBook, eventDay, eventMonth, eventTime, eventWeekday, ru
   `]
 })
 export class EventCardComponent {
+  readonly saved = inject(SavedEvents);
   @Input({ required: true }) e!: EventCard;
   @Input() priority = false;
   get img() { return safeImage(this.e.coverImageUrl); }
