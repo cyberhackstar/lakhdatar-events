@@ -33,6 +33,22 @@ public class QrCredentialService {
     public UUID parseTicketId(String credential){
         try{String[] p=credential.split("\\."); if(p.length!=3||!"LK1".equals(p[0])) return null; return UUID.fromString(p[1]);}catch(Exception e){return null;}
     }
+    // Offline snapshots contain only a second digest. A roster alone cannot authorize a scan.
+    String offlineCredential(UUID ticket, UUID lease, String proof) {
+        String credential = credentialFor(ticket);
+        if (matchesProof(credential, lease, proof)) return credential;
+        if (previousSecret != null) {
+            String previous = "LK1."+ticket+"."+sign("QR|"+ticket,previousSecret);
+            if (matchesProof(previous, lease, proof)) return previous;
+        }
+        return null;
+    }
+
+    private boolean matchesProof(String credential, UUID lease, String proof) {
+        return MessageDigest.isEqual(hash(lease+":"+hash(credential)).getBytes(StandardCharsets.US_ASCII),
+                proof.getBytes(StandardCharsets.US_ASCII));
+    }
+
     public String pngDataUri(String credential){
         if (credential == null || credential.isBlank()) throw new IllegalArgumentException("QR credential is required");
         String cached = pngCache.get(credential);
