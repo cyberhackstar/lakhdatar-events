@@ -34,6 +34,62 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         properties.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean private TransferMailer transferMail;
+    @Autowired private TicketTransferService transfers;
+    @Autowired private AccessTokenService access;
+    @Autowired private QrCredentialService qr;
+    @Autowired private TicketQueryService views;
+
+    @Test void acceptedTransferRevokesBuyerLinksAndRetainsSeat() {
+        var e = event(organizer("handoff"),"concert",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
+        var tier = type(e,"Front",10000,12);
+        tier.setSeatsPerRow(4);
+        types.saveAndFlush(tier);
+        String key = UUID.randomUUID().toString();
+        var pending = checkout.checkout(seatRequest(e,tier,key,"B3"));
+        var payment = payments.findByProviderOrderId(pending.providerOrderId()).orElseThrow();
+        var captured = new PaymentGatewayProvider.ProviderPayment("transfer-" + UUID.randomUUID(),
+                pending.providerOrderId(),10000,"INR","captured",null,0,null,true);
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),captured).status());
+        var original = tickets.findByOrderIdOrderByTicketNumberAsc(payment.getOrderId()).getFirst();
+        UUID id = original.getPublicId();
+        String credential = access.issue(id);
+        String owner = key+"@example.org";
+        String recipient = "guest@example.org";
+        var messages = new java.util.ArrayList<UUID>();
+        org.mockito.Mockito.doAnswer(call -> {
+            boolean buyer = call.getArgument(3);
+            assertEquals(buyer ? owner : recipient, (String)call.getArgument(0));
+            messages.add(call.getArgument(2));
+            return null;
+        }).when(transferMail).send(org.mockito.Mockito.anyString(),org.mockito.Mockito.anyString(),
+                org.mockito.Mockito.any(UUID.class),org.mockito.Mockito.anyBoolean());
+        assertThrows(ApiException.class, () -> transfers.request(id,"invalid",key));
+        transfers.request(id,credential,key);
+        transfers.invite(messages.get(0),recipient);
+        transfers.cancel(messages.get(0));
+        assertThrows(ApiException.class, () -> transfers.accept(messages.get(1),"Guest"));
+        assertTrue(views.get(id,credential).transferable());
+        transfers.request(id,credential,key);
+        transfers.invite(messages.get(2),recipient);
+        assertThrows(ApiException.class, () -> transfers.accept(messages.get(2),"Wrong token"));
+        var pass = transfers.accept(messages.get(3),"Guest");
+        assertNotEquals(id,pass.ticketId());
+        assertTrue(tickets.findByPublicId(id).isEmpty());
+        assertThrows(ApiException.class, () -> views.get(id,credential));
+        var fresh = tickets.findByPublicId(pass.ticketId()).orElseThrow();
+        assertEquals("B3",fresh.getSeatLabel());
+        assertEquals(original.getId(),fresh.getId());
+        assertFalse(qr.verifyCredential(qr.credentialFor(id),pass.ticketId(),fresh.getQrCredentialHash()));
+        assertTrue(qr.verifyCredential(qr.credentialFor(pass.ticketId()),pass.ticketId(),fresh.getQrCredentialHash()));
+        assertFalse(views.get(pass.ticketId(),pass.accessToken()).transferable());
+        assertTrue(checkout.findForRecovery(pending.orderNumber(),owner).tickets().isEmpty());
+        assertEquals(pass.ticketId(),transfers.accept(messages.get(3),"Other").ticketId());
+        assertEquals("Guest",tickets.findById(original.getId()).orElseThrow().getAttendeeName());
+        assertThrows(ApiException.class, () -> transfers.cancel(messages.get(2)));
+        assertThrows(ApiException.class, () -> transfers.request(pass.ticketId(),pass.accessToken(),key));
+    }
+
     @Autowired private RateLimitService rateLimits;
 
     @Test void alertsRequireConsentAndEnoughInventoryAndRetryFailedMail() {

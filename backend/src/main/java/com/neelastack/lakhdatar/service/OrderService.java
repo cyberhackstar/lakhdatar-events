@@ -733,6 +733,7 @@ requestedTypes.add(new TicketTypeRequest(
 
     public VerifyResponse response(Order o){
         List<TicketRef> refs=tickets.findByOrderIdOrderByTicketNumberAsc(o.getId()).stream()
+                .filter(t -> t.getTransferredAt() == null)
                 .map(t->new TicketRef(t.getPublicId(),t.getTicketNumber(),accessTokens.issue(t.getPublicId()))).toList();
         EnterpriseLog.info(log, "payment.verification.completed", "event.category", "payment",
                 "order.id", o.getId(), "order.number", o.getOrderNumber(), "order.status", o.getStatus().name(),
@@ -925,6 +926,7 @@ requestedTypes.add(new TicketTypeRequest(
         Event e=events.findById(o.getEventId()).orElseThrow();
         List<PublicEventControllerTicket> ts = o.getStatus() == Enums.OrderStatus.CONFIRMED
                 ? tickets.findByOrderIdOrderByTicketNumberAsc(o.getId()).stream()
+                    .filter(t -> t.getTransferredAt() == null)
                     .filter(t -> t.getStatus() != Enums.TicketStatus.CANCELLED && t.getStatus() != Enums.TicketStatus.REFUNDED)
                     .map(t -> new PublicEventControllerTicket(t.getPublicId(), t.getTicketNumber(), accessTokens.issue(t.getPublicId())))
                     .toList()

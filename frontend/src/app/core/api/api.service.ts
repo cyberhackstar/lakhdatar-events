@@ -102,6 +102,19 @@ export class ApiService {
     return this.http.post<CheckoutResponse>(`${this.base}/public/orders/recover-checkout`, body, { withCredentials: true });
   }
 
+  requestTransfer(ticketId: string, credential: string) {
+    return this.http.post<void>(`${this.base}/public/transfers/request`, {ticketId}, {headers:{'X-Ticket-Token':credential}});
+  }
+  inviteRecipient(token: string, email: string) {
+    return this.http.post<void>(`${this.base}/public/transfers/invite`, {token,email});
+  }
+  cancelTransfer(token: string) {
+    return this.http.post<void>(`${this.base}/public/transfers/cancel`, {token});
+  }
+  acceptTransfer(token: string, name: string) {
+    return this.http.post<{ticketId:string;accessToken:string}>(`${this.base}/public/transfers/accept`, {token,name});
+  }
+
   ticket(ticketId: string, token: string) {
     return this.http.get<TicketView>(`${this.base}/public/tickets/${encodeURIComponent(ticketId)}`, { headers: { 'X-Ticket-Token': token } });
   }

@@ -127,6 +127,7 @@ export interface VerifyResponse {
 }
 
 export interface TicketView {
+  transferable?: boolean;
   ticketId: string;
   ticketNumber: string;
   status: string;

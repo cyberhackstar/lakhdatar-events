@@ -34,7 +34,7 @@ class TicketPdfServiceTest {
                 ticketId, "TKT-000001", "ISSUED", "Guest ₹ 😀", "Enterprise Test Event",
                 Instant.parse("2026-12-01T18:30:00Z"), Instant.parse("2026-12-01T21:30:00Z"),
                 "Test Venue", "Jaipur, Rajasthan", "General", 99900L, "INR", null,
-                "ONLINE_PAYMENT", null, 1, 2, qrDataUri, brand);
+                "ONLINE_PAYMENT", null, 1, 2, qrDataUri, brand, false);
         when(tickets.get(ticketId, "test-token")).thenReturn(view);
 
         byte[] pdf = new TicketPdfService(tickets).generate(ticketId, "test-token");
@@ -71,7 +71,7 @@ class TicketPdfServiceTest {
                 ticketId, "TKT-000002", "ISSUED", "Guest", "Enterprise Test Event",
                 Instant.parse("2026-12-01T18:30:00Z"), Instant.parse("2026-12-01T21:30:00Z"),
                 null, null, "General", 1000L, "INR", null, "ONLINE_PAYMENT", null,
-                1, 1, "data:image/png;base64,not-a-png", brand);
+                1, 1, "data:image/png;base64,not-a-png", brand, false);
         when(tickets.get(ticketId, "test-token")).thenReturn(view);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
