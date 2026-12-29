@@ -80,7 +80,7 @@ if (pkg.devDependencies?.jsdom !== "29.1.1")
 if (pkg.devDependencies?.karma)
   problems.push("Karma must not be a frontend dev dependency");
 if (
-  angular.projects?.["lakhdatar-events-frontend"]?.architect?.test?.options
+  angular.projects?.["neelaevents-frontend"]?.architect?.test?.options
     ?.runner !== "vitest"
 )
   problems.push("Angular unit-test runner baseline mismatch");
@@ -187,12 +187,12 @@ if (lock.packages?.[""]?.version !== version)
   problems.push("release version mismatch in package-lock root package");
 if (
   !pom.includes(
-    `<artifactId>lakhdatar-events</artifactId>\n  <version>${version}</version>`,
+    `<artifactId>neelaevents</artifactId>\n  <version>${version}</version>`,
   )
 )
   problems.push("release version mismatch in Maven project");
 if (
-  angular.projects?.["lakhdatar-events-frontend"]?.architect?.build?.builder !==
+  angular.projects?.["neelaevents-frontend"]?.architect?.build?.builder !==
   "@angular/build:application"
 )
   problems.push("Angular application builder mismatch");
@@ -272,7 +272,10 @@ if ((ci.match(/provenance: true/g) ?? []).length !== 3 ||
   problems.push("All three release images must retain BuildKit provenance and SBOM attestations");
 if (!ci.includes("cosign sign --yes") || !ci.includes("cosign verify --certificate-identity "))
   problems.push("CI must sign and verify all immutable release images with Cosign");
-if (!ci.includes("needs: [backend, frontend, security, codeql, e2e-harness]"))
+const frontendJob = ci.slice(ci.indexOf("  frontend:"),ci.indexOf("  docker:"));
+if (!frontendJob.includes("run: npm run selftest") || !frontendJob.includes("node --check e2e/tests/payment-customer-flow.spec.js"))
+  problems.push("The frontend job must validate the E2E harness and payment flow before publishing");
+if (!ci.includes("needs: [backend, frontend, security, codeql]"))
   problems.push("Release image publication must wait for backend, frontend, security, and CodeQL jobs");
 if (!qualificationWorkflow.includes("staging-release-identity:") ||
     !qualificationWorkflow.includes("/home/ubuntu/apps/lakhdatar-events-staging/.deploy-current") ||

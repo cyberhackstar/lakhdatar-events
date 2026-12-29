@@ -19,28 +19,6 @@ concurrency:
 
 # Action majors are kept current; the Trivy action is pinned to its immutable v0.36.0 commit.
 jobs:
-  e2e-harness:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
-    name: Verify E2E harness and payment-flow syntax
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
-      - name: Syntax-check Cashfree payment-flow and diagnostic sanitizer
-        run: node --check e2e/tests/payment-customer-flow.spec.js
-      - name: Install E2E harness dependencies without downloading browsers
-        working-directory: e2e
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-        run: npm ci --no-audit --no-fund
-      - name: Self-test E2E fixture provisioning contracts
-        working-directory: e2e
-        run: npm run selftest
-
   security:
     runs-on: ubuntu-latest
     permissions:
@@ -136,13 +114,6 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Set up Node for CodeQL JavaScript/TypeScript build context
-        if: matrix.language == 'javascript-typescript'
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4.38.2
         with:
@@ -178,9 +149,11 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Build and test
+      - name: Build, test and verify the backend image input
         working-directory: backend
-        run: mvn -B -ntp clean verify
+        run: |
+          mvn -B -ntp clean verify
+          test -s "target/neelaevents-$(cat ../VERSION).jar"
 
   frontend:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
@@ -191,7 +164,19 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - name: Syntax-check Cashfree payment-flow and diagnostic sanitizer
+        run: node --check e2e/tests/payment-customer-flow.spec.js
+      - name: Install E2E harness dependencies without downloading browsers
+        working-directory: e2e
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Self-test E2E fixture provisioning contracts
+        working-directory: e2e
+        run: npm run selftest
       - name: Verify neelaEvents stability baseline
         working-directory: frontend
         run: npm run verify:baseline
@@ -247,7 +232,7 @@ jobs:
           exit 1
 
   docker:
-    needs: [backend, frontend, security, codeql, e2e-harness]
+    needs: [backend, frontend, security, codeql]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 75

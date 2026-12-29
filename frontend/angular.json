@@ -5,7 +5,7 @@
     "analytics": false
   },
   "projects": {
-    "lakhdatar-events-frontend": {
+    "neelaevents-frontend": {
       "projectType": "application",
       "root": "",
       "sourceRoot": "src",
@@ -76,7 +76,7 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
-            "buildTarget": "lakhdatar-events-frontend:build"
+            "buildTarget": "neelaevents-frontend:build"
           }
         },
         "test": {
@@ -85,7 +85,7 @@
             "tsConfig": "tsconfig.spec.json",
             "runner": "vitest",
             "watch": false,
-            "buildTarget": "lakhdatar-events-frontend:build:testing"
+            "buildTarget": "neelaevents-frontend:build:testing"
           }
         }
       }

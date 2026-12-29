@@ -795,4 +795,34 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals("DISABLED",pricing.read(id,section,actor).history().getFirst().reason());
         assertEquals(10000L,publicEvents.getBySlug(e.getSlug()).ticketTypes().getFirst().regularPriceMinor());
     }
+
+    @Autowired private RefundService refundService;
+
+    @Test void directProviderRefundsAreFinalAndAppearExactlyOnceInTheLedger() {
+        var e=event(organizer("refunds"),"live",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
+        var t=type(e,"GA",10000,10);
+        var started=checkout.checkout(groupRequest(e,t,1));
+        var payment=payments.findByProviderOrderId(started.providerOrderId()).orElseThrow();
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),
+                new PaymentGatewayProvider.ProviderPayment("test-"+UUID.randomUUID(),started.providerOrderId(),
+                    10000L,"INR","captured",null,0,null,true)).status());
+        String ref="test-"+UUID.randomUUID();
+        for (String state:List.of("SUCCESS","PENDING","FAILED","SUCCESS"))
+            refundService.reconcileProviderRefund(payment.getId(),ref,state,2500);
+        assertEquals("COMPLETED",jdbc.queryForObject("select status from refunds where provider_refund_id=?",String.class,ref));
+        assertEquals("REFUND_EVENT_MISMATCH",assertThrows(ApiException.class,()->
+                refundService.reconcileProviderRefund(payment.getId(),ref,"SUCCESS",2400)).code());
+        assertEquals(7500L,jdbc.queryForObject("select sum(amount_minor) from financial_ledger_entries where payment_id=?",Long.class,payment.getId()));
+        assertEquals(Enums.OrderStatus.CONFIRMED,orders.findById(payment.getOrderId()).orElseThrow().getStatus());
+        assertEquals("REFUND_TOTAL_EXCEEDS_PAYMENT",assertThrows(ApiException.class,()->
+                refundService.reconcileProviderRefund(payment.getId(),"test-"+UUID.randomUUID(),"SUCCESS",7501)).code());
+        String last="test-"+UUID.randomUUID();
+        refundService.reconcileProviderRefund(payment.getId(),last,"processed",7500);
+        refundService.reconcileProviderRefund(payment.getId(),last,"pending",7500);
+        assertEquals(Enums.PaymentStatus.REFUNDED,payments.findById(payment.getId()).orElseThrow().getStatus());
+        assertEquals(Enums.TicketStatus.REFUNDED,tickets.findByOrderIdOrderByTicketNumberAsc(payment.getOrderId()).getFirst().getStatus());
+        assertEquals(3,jdbc.queryForObject("select count(*) from financial_ledger_entries where payment_id=?",Integer.class,payment.getId()));
+        assertEquals(0L,jdbc.queryForObject("select sum(amount_minor) from financial_ledger_entries where payment_id=?",Long.class,payment.getId()));
+        assertEquals(0L,jdbc.queryForObject("select discrepancies from event_payment_reconciliation where event_id=?",Long.class,e.getId()));
+    }
 }

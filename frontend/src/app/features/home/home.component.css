@@ -1,5 +1,5 @@
 .hero{background:radial-gradient(ellipse at 8% 0%,#491831 0,transparent 56%),linear-gradient(110deg,#140c16,#0a0910);border-bottom:1px solid var(--line);margin-bottom:28px}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,5vw,72px);align-items:center;padding-block:clamp(28px,5vw,68px)}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,5vw,72px);align-items:center;padding-block:clamp(28px,5vw,68px)}
 .intro{min-width:0}
 h1{font-size:clamp(58px,7.5vw,100px);margin:18px 0 32px;line-height:.96}
 em{color:var(--gold-2)}
@@ -26,13 +26,13 @@ form button{border-radius:13px;padding-inline:18px}
 .shelf p{color:#bbb4c0;font-size:14px;margin:9px 0 22px}
 .placeholder{height:370px}.browse{text-align:center;margin-block:32px}
 @media(max-width:900px){
-  .split{grid-template-columns:1fr;gap:26px}
+  .split{grid-template-columns:minmax(0,1fr);gap:26px}
   .poster{aspect-ratio:1.8;min-height:275px}
   h1{margin:12px 0 24px;font-size:clamp(46px,10vw,72px)}
   h1 br{display:none}em:before{content:' '}
 }
 @media(max-width:530px){
-  form{grid-template-columns:1fr auto}
+  form{grid-template-columns:minmax(0,1fr) auto}
   select{grid-column:1/-1;border-right:none;border-bottom:1px solid var(--line);margin-bottom:6px}
   .chip{padding-inline:11px}.intro .chips{display:grid;grid-template-columns:1fr 1fr;gap:8px}.intro .chip{justify-content:center}
   h1 br{display:block}em:before{content:none}

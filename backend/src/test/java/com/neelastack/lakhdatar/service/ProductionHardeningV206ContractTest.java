@@ -45,7 +45,7 @@ class ProductionHardeningV206ContractTest {
         String pom = Files.readString(Path.of("pom.xml"));
         String pkg = Files.readString(Path.of("../frontend/package.json"));
         assertTrue(Pattern.matches("\\d+\\.\\d+\\.\\d+", version));
-        assertTrue(pom.contains("<artifactId>lakhdatar-events</artifactId>"));
+        assertTrue(pom.contains("<artifactId>neelaevents</artifactId>"));
         assertTrue(pom.contains("<version>" + version + "</version>"));
         assertTrue(pkg.contains("\"version\": \"" + version + "\""));
     }

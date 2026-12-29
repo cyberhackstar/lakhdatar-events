@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Subject, catchError, distinctUntilChanged, forkJoin, map, of, startWith, switchMap, tap, timeout } from 'rxjs';
+import { Subject, catchError, distinctUntilChanged, combineLatest, map, of, startWith, switchMap, tap, timeout } from 'rxjs';
 import { ApiService } from '../../core/api/api.service';
 import { EventCard, Facets } from '../../core/api/api.models';
 import { eventDateTime, rupees, safeImage } from '../../core/format';
@@ -51,7 +51,7 @@ export class HomeComponent {
       jsonLd: { '@context': 'https://schema.org', '@type': 'WebSite', name: environment.platformName, url: environment.siteUrl,
         potentialAction: { '@type': 'SearchAction', target: environment.siteUrl + '/events?q={search_term_string}', 'query-input': 'required name=search_term_string' } }
     });
-    this.api.eventFacets().pipe(takeUntilDestroyed(), catchError(() => of({ cities: [], categories: [] })))
+    this.api.eventFacets().pipe(takeUntilDestroyed(), timeout(3000), catchError(() => of({ cities: [], categories: [] })))
       .subscribe(f => this.facets.set(f));
     const city$ = inject(ActivatedRoute).queryParamMap.pipe(
       map(params => (params.get('city') || '').trim().slice(0, 120)), distinctUntilChanged()
@@ -65,18 +65,21 @@ export class HomeComponent {
         this.upcoming.set([]);
         this.trending.set([]);
       }),
-      switchMap(city => forkJoin({
-        upcoming: this.api.events({ city: city || undefined, size: 24 }).pipe(catchError(() => of(null))),
+      switchMap(city => combineLatest({
+        upcoming: this.api.events({ city: city || undefined, size: 24 }).pipe(timeout(5000), catchError(() => of(null)), startWith(undefined)),
         featured: (city ? this.api.events({ city, featured: true, size: 3 }) : this.api.featuredEvents(3))
-          .pipe(timeout(3500), catchError(() => of(null))),
-        trending: this.api.trendingEvents(city).pipe(timeout(2500), catchError(() => of([])))
+          .pipe(timeout(3500), catchError(() => of(null)), startWith(undefined)),
+        trending: this.api.trendingEvents(city).pipe(timeout(2500), catchError(() => of([])), startWith(undefined))
       })),
       takeUntilDestroyed()
     ).subscribe(({ featured, upcoming, trending }) => {
       this.featured.set(featured?.items ?? []);
       this.upcoming.set(upcoming?.items ?? []);
       this.trending.set(Array.isArray(trending) ? trending : []);
-      this.state.set(!upcoming && !this.sections().length ? 'error' : 'ready');
+      // Show the first usable collection immediately. Only declare empty or failed after all sources settle.
+      if (this.sections().length) this.state.set('ready');
+      else if (upcoming!==undefined && featured!==undefined && trending!==undefined)
+        this.state.set(upcoming===null ? 'error' : 'ready');
     });
   }
 

@@ -11,7 +11,7 @@ RUN apk upgrade --no-cache \
     && addgroup -S app \
     && adduser -S app -G app
 WORKDIR /app
-COPY --from=build /build/target/lakhdatar-events-*.jar app.jar
+COPY --from=build /build/target/neelaevents-*.jar app.jar
 RUN chown app:app /app/app.jar
 USER app
 EXPOSE 8080

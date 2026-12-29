@@ -14,7 +14,7 @@ class ReleaseConsistencyTest {
         String version = Files.readString(Path.of("../VERSION")).trim();
         String pom = Files.readString(Path.of("pom.xml"));
         String packageJson = Files.readString(Path.of("../frontend/package.json"));
-        String pomVersion = Pattern.compile("<artifactId>lakhdatar-events</artifactId>\\s*<version>([^<]+)</version>", Pattern.DOTALL)
+        String pomVersion = Pattern.compile("<artifactId>neelaevents</artifactId>\\s*<version>([^<]+)</version>", Pattern.DOTALL)
                 .matcher(pom).results().findFirst().orElseThrow().group(1);
         String npmVersion = Pattern.compile("\"version\"\\s*:\\s*\"([^\"]+)\"")
                 .matcher(packageJson).results().findFirst().orElseThrow().group(1);

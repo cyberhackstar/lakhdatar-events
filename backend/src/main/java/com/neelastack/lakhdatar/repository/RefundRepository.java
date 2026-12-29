@@ -13,6 +13,9 @@ import java.util.UUID;
 public interface RefundRepository extends JpaRepository<Refund, Long> {
     List<Refund> findAllByPaymentIdOrderByCreatedAtAscIdAsc(Long paymentId);
     Optional<Refund> findFirstByPaymentIdOrderByCreatedAtDescIdDesc(Long paymentId);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select r from Refund r where r.id=:id")
+    Optional<Refund> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
     Optional<Refund> findByPublicId(UUID id);
     Optional<Refund> findByRazorpayRefundId(String id);
     Optional<Refund> findByProviderRefundId(String id);

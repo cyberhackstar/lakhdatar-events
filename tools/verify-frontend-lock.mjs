@@ -69,10 +69,10 @@ const vitestLock = lock.packages?.['node_modules/vitest'];
 if (!vitestLock) failures.push('lockfile is missing node_modules/vitest; regenerate frontend/package-lock.json from package.json');
 const jsdomLock = lock.packages?.['node_modules/jsdom'];
 if (!jsdomLock) failures.push('lockfile is missing node_modules/jsdom; regenerate frontend/package-lock.json from package.json');
-if (angular.projects?.['lakhdatar-events-frontend']?.architect?.test?.options?.runner !== 'vitest') failures.push('Angular unit-test runner must be Vitest');
-const testOptions = angular.projects?.['lakhdatar-events-frontend']?.architect?.test?.options;
-if (testOptions?.buildTarget !== 'lakhdatar-events-frontend:build:testing') failures.push('Angular unit-test target must use the isolated testing build configuration');
-const testingBuild = angular.projects?.['lakhdatar-events-frontend']?.architect?.build?.configurations?.testing;
+if (angular.projects?.['neelaevents-frontend']?.architect?.test?.options?.runner !== 'vitest') failures.push('Angular unit-test runner must be Vitest');
+const testOptions = angular.projects?.['neelaevents-frontend']?.architect?.test?.options;
+if (testOptions?.buildTarget !== 'neelaevents-frontend:build:testing') failures.push('Angular unit-test target must use the isolated testing build configuration');
+const testingBuild = angular.projects?.['neelaevents-frontend']?.architect?.build?.configurations?.testing;
 if (testingBuild?.outputMode !== 'static') failures.push('Angular testing build must use static output mode');
 if (testingBuild?.ssr !== false) failures.push('Angular testing build must disable SSR');
 
