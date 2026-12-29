@@ -1,3 +1,4 @@
+import { SettlementComponent } from './settlement.component';
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -7,18 +8,19 @@ import { ADMIN_UI_STYLES } from './admin.styles';
 
 @Component({
   selector: 'lk-finance', standalone: true,
-  imports: [CommonModule, DatePipe, DecimalPipe, FormsModule],
+  imports: [CommonModule, DatePipe, DecimalPipe, FormsModule, SettlementComponent],
   template: `
     <div class="page-head"><div><div class="eyebrow">Finance & reconciliation</div><h1 class="title">Financial control</h1><p class="sub">Gross sales, refunds, unsettled payments and recovery health for the organizations you are authorized to view.</p></div><button class="a-btn sm" type="button" (click)="reload()" [disabled]="busy">{{busy?'Refreshing…':'Refresh'}}</button></div>
     <div class="alert" *ngIf="error" role="alert">{{error}}</div>
     <div class="metric-grid" *ngIf="overview() as o">
-      <div class="metric"><small>Gross captured</small><strong>₹{{o.grossCapturedMinor/100 | number:'1.0-0'}}</strong></div>
-      <div class="metric"><small>Refunded</small><strong>₹{{o.refundedMinor/100 | number:'1.0-0'}}</strong></div>
-      <div class="metric"><small>Net collected</small><strong>₹{{o.netMinor/100 | number:'1.0-0'}}</strong></div>
+      <div class="metric"><small>Gross captured</small><strong>₹{{o.grossCapturedMinor/100 | number:'1.2-2'}}</strong></div>
+      <div class="metric"><small>Refunded</small><strong>₹{{o.refundedMinor/100 | number:'1.2-2'}}</strong></div>
+      <div class="metric"><small>Net collected</small><strong>₹{{o.netMinor/100 | number:'1.2-2'}}</strong></div>
       <div class="metric"><small>Pending refunds</small><strong>{{o.pendingRefundCount}}</strong></div>
       <div class="metric"><small>Recovery pending</small><strong>{{o.recoveryPendingCount}}</strong></div>
       <div class="metric"><small>Failed mail jobs</small><strong>{{o.failedMailCount}}</strong></div>
     </div>
+    <lk-settlements [version]="version()" />
     <section class="card" *ngIf="overview() as o">
       <div class="section-head"><div><h2>Operational health</h2><p>These counters identify financial work that may need attention.</p></div><span class="health" [class.warn]="o.pendingPaymentCount>0 || o.recoveryPendingCount>0 || o.pendingRefundCount>0 || o.failedMailCount>0">{{o.pendingPaymentCount>0 || o.recoveryPendingCount>0 || o.pendingRefundCount>0 || o.failedMailCount>0 ? 'Attention required' : 'Healthy'}}</span></div>
       <div class="health-grid"><div><small>Pending payments</small><b>{{o.pendingPaymentCount}}</b></div><div><small>Stale payments &gt; 2m</small><b>{{o.stalePaymentCount}}</b></div><div><small>Oldest pending</small><b>{{o.oldestPendingPaymentAt ? (o.oldestPendingPaymentAt|date:'d MMM yyyy, h:mm a') : '—'}}</b></div><div><small>Active reservations</small><b>{{o.heldReservationCount}}</b></div><div><small>Expired reservations awaiting sweep</small><b>{{o.expiredReservationCount}}</b></div><div><small>Webhook backlog / stuck</small><b>{{o.webhookBacklogCount}} / {{o.webhookStuckCount}}</b></div></div>
@@ -26,12 +28,12 @@ import { ADMIN_UI_STYLES } from './admin.styles';
     <section class="card">
       <div class="section-head"><div><h2>Refunds</h2><p>Searchable, paginated refund operations with server-side organization scope.</p></div></div>
       <div class="toolbar"><input [(ngModel)]="query" (keyup.enter)="applyFilters()" placeholder="Search order, customer, refund id or event"/><select [(ngModel)]="status" (change)="applyFilters()"><option value="">All statuses</option><option value="REQUESTED">Requested</option><option value="PROCESSING">Processing</option><option value="COMPLETED">Completed</option><option value="FAILED">Failed</option></select><button class="a-btn sm" type="button" (click)="applyFilters()">Search</button></div>
-      <div class="table-wrap"><table><thead><tr><th>Refund</th><th>Order</th><th>Customer</th><th>Event</th><th>Amount</th><th>Status</th><th>Provider</th><th>Created</th></tr></thead><tbody><tr *ngFor="let r of refunds()?.items"><td><strong>{{r.refundId}}</strong><small>{{r.paymentId}}</small></td><td>{{r.orderNumber}}</td><td>{{r.customerName || 'Guest'}}</td><td>{{r.eventName}}</td><td>₹{{(-r.amountMinor)/100 | number:'1.0-0'}}</td><td>{{r.status}}</td><td>{{r.providerStatus || '—'}}</td><td>{{r.createdAt|date:'d MMM yyyy, h:mm a'}}</td></tr><tr *ngIf="!(refunds()?.items?.length)"><td colspan="8" class="empty">No refunds match this search.</td></tr></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Refund</th><th>Order</th><th>Customer</th><th>Event</th><th>Amount</th><th>Status</th><th>Provider</th><th>Created</th></tr></thead><tbody><tr *ngFor="let r of refunds()?.items"><td><strong>{{r.refundId}}</strong><small>{{r.paymentId}}</small></td><td>{{r.orderNumber}}</td><td>{{r.customerName || 'Guest'}}</td><td>{{r.eventName}}</td><td>₹{{(-r.amountMinor)/100 | number:'1.2-2'}}</td><td>{{r.status}}</td><td>{{r.providerStatus || '—'}}</td><td>{{r.createdAt|date:'d MMM yyyy, h:mm a'}}</td></tr><tr *ngIf="!(refunds()?.items?.length)"><td colspan="8" class="empty">No refunds match this search.</td></tr></tbody></table></div>
       <div class="pager" *ngIf="refunds()"><button class="a-btn sm" [disabled]="!refundHistory.length" (click)="previousRefunds()">← Previous</button><span>{{refunds()!.items.length}} refunds loaded</span><button class="a-btn sm" [disabled]="!refunds()!.hasNext" (click)="nextRefunds()">Next →</button></div>
     </section>
     <section class="card">
       <div class="section-head"><div><h2>Immutable ledger</h2><p>Append-only sale and refund entries used for financial reconciliation and audit.</p></div></div>
-      <div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Type</th><th>Order</th><th>Event</th><th>Organizer</th><th>Amount</th><th>Reference</th></tr></thead><tbody><tr *ngFor="let r of ledger()?.items"><td>{{r.createdAt|date:'d MMM yyyy, h:mm a'}}</td><td>{{r.entryType}}</td><td>{{r.orderNumber || '—'}}</td><td>{{r.eventName || '—'}}</td><td>{{r.organizerName || '—'}}</td><td [class.negative]="r.amountMinor<0">{{r.amountMinor<0?'−':'+'}}₹{{(r.amountMinor<0?-r.amountMinor:r.amountMinor)/100 | number:'1.0-0'}}</td><td><small>{{r.entryId}}</small></td></tr><tr *ngIf="!(ledger()?.items?.length)"><td colspan="7" class="empty">No ledger entries found.</td></tr></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Type</th><th>Order</th><th>Event</th><th>Organizer</th><th>Amount</th><th>Reference</th></tr></thead><tbody><tr *ngFor="let r of ledger()?.items"><td>{{r.createdAt|date:'d MMM yyyy, h:mm a'}}</td><td>{{r.entryType}}</td><td>{{r.orderNumber || '—'}}</td><td>{{r.eventName || '—'}}</td><td>{{r.organizerName || '—'}}</td><td [class.negative]="r.amountMinor<0">{{r.amountMinor<0?'−':'+'}}₹{{(r.amountMinor<0?-r.amountMinor:r.amountMinor)/100 | number:'1.2-2'}}</td><td><small>{{r.entryId}}</small></td></tr><tr *ngIf="!(ledger()?.items?.length)"><td colspan="7" class="empty">No ledger entries found.</td></tr></tbody></table></div>
       <div class="pager" *ngIf="ledger()"><button class="a-btn sm" [disabled]="!ledgerHistory.length" (click)="previousLedger()">← Previous</button><span>{{ledger()!.items.length}} ledger entries loaded</span><button class="a-btn sm" [disabled]="!ledger()!.hasNext" (click)="nextLedger()">Next →</button></div>
     </section>
   `,
@@ -46,7 +48,8 @@ export class FinanceComponent implements OnInit {
   private refundHistory: (string | undefined)[] = []; private ledgerHistory: (string | undefined)[] = [];
   error=''; busy=false; query=''; status='';
   ngOnInit(){this.reload();}
-  reload(){this.busy=true;this.error='';this.refundCursor=undefined;this.ledgerCursor=undefined;this.refundHistory=[];this.ledgerHistory=[];this.api.financeOverview().subscribe({next:r=>{this.overview.set(r);this.busy=false;},error:e=>{this.busy=false;this.error=e?.error?.message||'Finance overview could not be loaded.';}});this.loadRefunds(0);this.loadLedger(0);}
+  version=signal(0);
+  reload(){this.version.update(v=>v+1);this.busy=true;this.error='';this.refundCursor=undefined;this.ledgerCursor=undefined;this.refundHistory=[];this.ledgerHistory=[];this.api.financeOverview().subscribe({next:r=>{this.overview.set(r);this.busy=false;},error:e=>{this.busy=false;this.error=e?.error?.message||'Finance overview could not be loaded.';}});this.loadRefunds(0);this.loadLedger(0);}
   loadRefunds(_page:number=0){this.refundCursor=undefined;this.refundHistory=[];this.fetchRefunds();}
   applyFilters(){this.loadRefunds(0);this.loadLedger(0);}
   private fetchRefunds(){this.api.financeRefundsCursor({q:this.query.trim()||undefined,status:this.status||undefined,cursor:this.refundCursor,size:50}).subscribe({next:r=>this.refunds.set(r),error:e=>this.error=e?.error?.message||'Refunds could not be loaded.'});}

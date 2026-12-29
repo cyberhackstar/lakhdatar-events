@@ -324,3 +324,12 @@ export interface ArtistProfile {
   organizer: string;
   shows: {slug: string; name: string; startsAt: string; timezone: string; venue?: string; city?: string}[];
 }
+
+export interface Settlement {
+  eventId:string; event:string; organizer:string; currency:string; eventStatus:string;
+  grossMinor:number; refundsMinor:number; netMinor:number; rateBps:number|null;
+  commissionMinor:number|null; payableMinor:number|null; paidMinor:number; balanceMinor:number|null;
+  pending:number; discrepancies:number; status:'REVIEW'|'ADJUSTMENT'|'PAID'|'PENDING'|'RATE_REQUIRED'|'NO_DUE'|'READY';
+  reference:string|null; recordedAt:string|null;
+}
+export interface SettlementReport { canManage:boolean; items:Settlement[] }

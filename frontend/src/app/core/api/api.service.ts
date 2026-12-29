@@ -1,3 +1,4 @@
+import type { Settlement, SettlementReport } from './api.models';
 import type { Artist, ArtistOption, ArtistProfile, EventOffer, OfferQuote } from './api.models';
 import type { CartLine, GroupPlan, GroupShare } from './api.models';
 import { Injectable, inject } from '@angular/core';
@@ -244,6 +245,20 @@ export class ApiService {
   operationsLogs(params: { service?: string; level?: string; q?: string; limit?: number; sinceMinutes?: number } = {}) { return this.http.get<OperationsLogPage>(`${this.base}/admin/ops/logs`, { params: this.queryParams(params), headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' } }); }
   financeRefundsCursor(params: { q?: string; status?: string; cursor?: string; size?: number } = {}) { return this.http.get<CursorPage<import('./api.models').FinanceRefund>>(`${this.base}/finance/refunds/cursor`, { params: this.queryParams(params) }); }
   financeLedgerCursor(params: { q?: string; entryType?: string; cursor?: string; size?: number } = {}) { return this.http.get<CursorPage<import('./api.models').FinanceLedgerRow>>(`${this.base}/finance/ledger/cursor`, { params: this.queryParams(params) }); }
+  settlements() {
+    return this.http.get<SettlementReport>(this.base+'/finance/settlements');
+  }
+
+  setCommission(row:Settlement,rateBps:number) {
+    return this.http.put<void>(this.base+'/finance/settlements/'+row.eventId+'/rate',{rateBps,previousBps:row.rateBps});
+  }
+
+  recordPayout(row:Settlement,reference:string) {
+    const {grossMinor,refundsMinor,rateBps,payableMinor:amountMinor}=row;
+    return this.http.post<void>(this.base+'/finance/settlements/'+row.eventId+'/payout',
+      {grossMinor,refundsMinor,rateBps,amountMinor,reference});
+  }
+
   financeOverview() { return this.http.get<import('./api.models').FinanceOverview>(`${this.base}/finance/overview`); }
   financeRefunds(params: { q?: string; status?: string; page?: number; size?: number } = {}) { return this.http.get<import('./api.models').FinancePage<import('./api.models').FinanceRefund>>(`${this.base}/finance/refunds`, { params: this.queryParams(params) }); }
   financeLedger(params: { q?: string; entryType?: string; page?: number; size?: number } = {}) { return this.http.get<import('./api.models').FinancePage<import('./api.models').FinanceLedgerRow>>(`${this.base}/finance/ledger`, { params: this.queryParams(params) }); }
