@@ -1,5 +1,7 @@
+import { SavedEvents } from '../../shared/saved-events';
+import { calendarFile } from './calendar';
 import { DOCUMENT } from '@angular/common';
-import { Component, OnInit, RESPONSE_INIT, afterNextRender, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, RESPONSE_INIT, afterNextRender, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api/api.service';
@@ -26,7 +28,7 @@ import { environment } from '../../../environments/environment';
             <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/">Home</a><span>/</span><a routerLink="/events">Events</a></nav>
             <div class="tags">
               @if (e.category) { <span class="tag">{{ e.category }}</span> }
-              <span [class]="'badge ' + e.salesState">{{ label(e) }}</span>
+              <span [class]="'badge ' + currentState(e)">{{ label(e) }}</span>
               @if (e.ageRestriction) { <span class="tag">{{ e.ageRestriction }}</span> }
             </div>
             <h1 class="display">{{ e.name }}</h1>
@@ -37,12 +39,21 @@ import { environment } from '../../../environments/environment';
               @if (e.venueName) { <div><dt>Venue</dt><dd>{{ e.venueName }}@if (e.city) {, {{ e.city }} }</dd></div> }
               @if (e.organizer) { <div><dt>Presented by</dt><dd>{{ e.organizer.name }}</dd></div> }
             </dl>
+            <div class="planning">
+              <button class="chip" type="button" [attr.aria-pressed]="saved.has(e.slug)" (click)="saved.toggle(e)">{{ saved.has(e.slug) ? 'Saved ✓' : 'Save event' }}</button>
+              <button class="chip" type="button" (click)="share(e)">Share</button>
+              @if (currentState(e) !== 'CANCELLED' && currentState(e) !== 'COMPLETED') {
+                <button class="chip" type="button" (click)="calendar(e)">Add to calendar</button>
+              }
+            </div>
+            @if (feedback()) { <span role="status">{{ feedback() }}</span> }
+            @if (manualLink()) { <input aria-label="Event link" readonly [value]="manualLink()" (focus)="$any($event.target).select()" /> }
           </div>
         </header>
 
-        @if (e.salesState === 'CANCELLED') {
+        @if (currentState(e) === 'CANCELLED') {
           <div class="notice bad container" role="alert"><strong>This event has been cancelled.</strong> If you hold a ticket, refunds are handled by the organizer — use "Find my ticket" to check your order.</div>
-        } @else if (e.salesState === 'COMPLETED') {
+        } @else if (currentState(e) === 'COMPLETED') {
           <div class="notice container" role="status"><strong>This event has taken place.</strong> Thank you to everyone who joined us.</div>
         }
 
@@ -143,6 +154,7 @@ import { environment } from '../../../environments/environment';
                   </div>
                 }
               </div>
+              @if (review()) { <p role="alert">Some passes are no longer available and were removed. Review your selection before continuing.</p> }
               <div class="summary" aria-live="polite">
                 <div><span>{{ cartCount() }} {{ cartCount() === 1 ? 'ticket' : 'tickets' }}</span><strong>{{ money(cartTotal(), e.currency) }}</strong></div>
                 <button class="btn btn-primary" type="button" [disabled]="cartCount() === 0 || !bookable(e)" (click)="continueToCheckout()">Continue to checkout →</button>
@@ -177,6 +189,7 @@ import { environment } from '../../../environments/environment';
   `,
   styles: [`
     .page{padding-bottom:0}
+    .planning{display:flex;gap:8px;flex-wrap:wrap}.planning button{cursor:pointer;min-height:44px;background:rgba(12,10,16,.72)}.planning button[aria-pressed=true]{color:var(--gold-2);border-color:var(--gold)}
     .hero{position:relative;overflow:hidden;min-height:clamp(420px,62vh,640px);display:flex;align-items:flex-end;border-bottom:1px solid var(--line);background:radial-gradient(circle at 15% 25%,color-mix(in srgb,var(--event-secondary) 60%,transparent),transparent 45%),radial-gradient(circle at 85% 10%,color-mix(in srgb,var(--event-primary) 28%,transparent),transparent 40%),#0d0b11}
     .cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,7,11,.35) 0%,rgba(8,7,11,.55) 45%,rgba(8,7,11,.96) 100%)}
@@ -227,9 +240,50 @@ export class EventPageComponent implements OnInit {
   readonly cartCount = computed(() => Array.from(this.cart().values()).reduce((a, b) => a + b, 0));
   readonly cartTotal = computed(() => Array.from(this.cart().entries()).reduce((sum, [id, q]) => sum + (this.event()?.ticketTypes.find(t => t.id === id)?.priceMinorUnits || 0) * q, 0));
 
+  readonly saved = inject(SavedEvents);
+  readonly feedback = signal('');
+  readonly manualLink = signal('');
+  readonly review = signal(false);
+
+  private publicLink(e: EventView) {
+    return new URL('/events/' + encodeURIComponent(e.slug), this.doc.baseURI).href;
+  }
+
+  async share(e: EventView) {
+    const url = this.publicLink(e);
+    this.manualLink.set('');
+    this.feedback.set('');
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: e.name, url });
+        return;
+      }
+    } catch (error) {
+      if ((error as Error)?.name === 'AbortError') return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      this.feedback.set('Event link copied');
+    } catch {
+      this.manualLink.set(url);
+      this.feedback.set('Copy this event link');
+    }
+  }
+
+  calendar(e: EventView) {
+    const file = calendarFile(e, this.publicLink(e));
+    if (!file) { this.feedback.set('Event date unavailable'); return; }
+    const link = this.doc.createElement('a');
+    link.href = URL.createObjectURL(new Blob([file], { type: 'text/calendar;charset=utf-8' }));
+    link.download = e.slug + '.ics';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
   constructor() {
+    const destroy = inject(DestroyRef);
     // Browser-only clock so sale windows flip without a reload. Never runs during server rendering.
-    afterNextRender(() => { const h = setInterval(() => this.nowMs.set(Date.now()), 30000); this.doc.defaultView?.addEventListener('pagehide', () => clearInterval(h), { once: true }); });
+    afterNextRender(() => { const h = setInterval(() => this.nowMs.set(Date.now()), 30000); destroy.onDestroy(() => clearInterval(h)); });
   }
 
   ngOnInit(): void { this.load(); }
@@ -256,7 +310,7 @@ export class EventPageComponent implements OnInit {
     const desc = e.shortDescription || (e.description || '').slice(0, 200) || `Book tickets for ${e.name}${where ? ' at ' + where : ''}.`;
     const image = toAbsoluteUrl(site, this.cover(e));
     const organizer = e.organizer?.name || e.brand.organizerName;
-    const cancelled = e.salesState === 'CANCELLED';
+    const cancelled = this.currentState(e) === 'CANCELLED';
     const offers = e.ticketTypes.filter(t => t.status === 'ACTIVE').map(t => ({
       '@type': 'Offer', name: t.name, url, price: (t.priceMinorUnits / 100).toFixed(2), priceCurrency: t.currency,
       availability: t.availableQuantity > 0 ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
@@ -285,16 +339,23 @@ export class EventPageComponent implements OnInit {
   orgLogo(e: EventView) { return safeImage(e.organizer?.logoUrl || e.brand.organizerLogoUrl); }
   mapLink(e: EventView) { return e.mapUrl && /^https:\/\//i.test(e.mapUrl) ? e.mapUrl : null; }
   paragraphs(text?: string | null) { return (text || '').split(/\n{1,}/).map(x => x.trim()).filter(Boolean); }
-  label(e: EventView) { return SALES_LABEL[e.salesState || 'AVAILABLE'] || ''; }
+  currentState(e: EventView) {
+    if (e.salesState === 'CANCELLED' || e.salesState === 'COMPLETED') return e.salesState;
+    const now = this.nowMs();
+    if (Date.parse(e.endsAt || e.startsAt) <= now) return 'COMPLETED';
+    if (e.bookingEndsAt && Date.parse(e.bookingEndsAt) <= now) return 'BOOKING_CLOSED';
+    return e.salesState;
+  }
+  label(e: EventView) { return SALES_LABEL[this.currentState(e) || 'AVAILABLE'] || ''; }
   providerLabel(e: EventView) { return e.paymentProvider === 'CASHFREE' ? 'Cashfree' : 'Razorpay'; }
   longDate(e: EventView) { return eventLongDate(e.startsAt, e.timezone); }
   time(e: EventView) { return eventTime(e.startsAt, e.timezone); }
   endTime(e: EventView) { return eventTime(e.endsAt, e.timezone); }
   money(minor: number | null | undefined, currency = 'INR') { return rupees(minor, currency); }
-  bookable(e: EventView) { return canBook(e.salesState); }
-  closedTitle(e: EventView) { switch (e.salesState) { case 'SOLD_OUT': return 'Sold out'; case 'BOOKING_NOT_STARTED': return 'Booking opens soon'; case 'BOOKING_CLOSED': return 'Booking is closed'; case 'CANCELLED': return 'Event cancelled'; default: return 'Event completed'; } }
+  bookable(e: EventView) { return canBook(this.currentState(e)); }
+  closedTitle(e: EventView) { switch (this.currentState(e)) { case 'SOLD_OUT': return 'Sold out'; case 'BOOKING_NOT_STARTED': return 'Booking opens soon'; case 'BOOKING_CLOSED': return 'Booking is closed'; case 'CANCELLED': return 'Event cancelled'; default: return 'Event completed'; } }
   closedMessage(e: EventView) {
-    switch (e.salesState) {
+    switch (this.currentState(e)) {
       case 'SOLD_OUT': return 'All tickets have been claimed. Check back — released tickets may reappear.';
       case 'BOOKING_NOT_STARTED': return e.bookingStartsAt ? `Ticket sales open on ${eventDateTime(e.bookingStartsAt, e.timezone)}.` : 'Ticket sales have not opened yet.';
       case 'BOOKING_CLOSED': return 'Online ticket sales have ended for this event.';
@@ -326,20 +387,28 @@ export class EventPageComponent implements OnInit {
   max(t: TicketTypeView) { return Math.min(t.maxPerOrder, t.availableQuantity); }
   increment(t: TicketTypeView) {
     if (!this.canSelect(t)) return;
+    this.review.set(false);
     const current = this.quantity(t.id); const upper = this.max(t);
     const next = current === 0 ? Math.min(t.minPerOrder, upper) : Math.min(current + 1, upper);
     if (next > 0) this.cart.update(m => new Map(m).set(t.id, next));
   }
   decrement(t: TicketTypeView) {
     const current = this.quantity(t.id); if (current <= 0) return;
+    this.review.set(false);
     this.cart.update(m => { const n = new Map(m); if (current <= t.minPerOrder) n.delete(t.id); else n.set(t.id, current - 1); return n; });
   }
   scrollToTickets() { this.doc.getElementById('tickets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   continueToCheckout() {
+    this.nowMs.set(Date.now());
     const e = this.event(); if (!e || this.cartCount() === 0 || !this.bookable(e)) return;
     const valid = new Map(this.cart());
     for (const [id, q] of valid) { const t = e.ticketTypes.find(x => x.id === id); if (!t || !this.canSelect(t) || q < t.minPerOrder || q > t.maxPerOrder || q > t.availableQuantity) valid.delete(id); }
-    this.cart.set(valid); if (valid.size === 0) return;
+    if (valid.size !== this.cart().size) {
+      this.cart.set(valid);
+      this.review.set(true);
+      this.scrollToTickets();
+      return;
+    }
     this.booking.setCart(Array.from(valid.entries()).map(([ticketTypeId, quantity]) => ({ ticketTypeId, quantity })));
     this.router.navigate(['/checkout'], { queryParams: { slug: e.slug } });
   }

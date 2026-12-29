@@ -1,3 +1,4 @@
+import { SavedEventsComponent } from '../../shared/saved-events';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, forkJoin, of } from 'rxjs';
@@ -12,7 +13,7 @@ import { StatePanelComponent } from '../../shared/state-panel.component';
 
 @Component({
   selector: 'lk-home', standalone: true,
-  imports: [RouterLink, EventCardComponent, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
+  imports: [SavedEventsComponent, RouterLink, EventCardComponent, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
   template: `
     <lk-site-header />
     <main>
@@ -28,6 +29,7 @@ import { StatePanelComponent } from '../../shared/state-panel.component';
             <input #q id="q" type="search" name="q" placeholder="Search events, venues or cities" maxlength="100" autocomplete="off" />
             <button class="btn btn-primary" type="submit">Search</button>
           </form>
+          <lk-saved-events />
           @if (facets().categories.length) {
             <div class="chips" aria-label="Browse by category">
               @for (c of facets().categories; track c) { <a class="chip" routerLink="/events" [queryParams]="{category: c}">{{ c }}</a> }

@@ -1,6 +1,9 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { dateRange, presets } from './date-presets';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { SavedEventsComponent } from '../../shared/saved-events';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { catchError, of, switchMap, tap } from 'rxjs';
+import { Subject, catchError, of, startWith, switchMap, tap } from 'rxjs';
 import { ApiService } from '../../core/api/api.service';
 import { EventCard, EventQuery, Facets, PageView } from '../../core/api/api.models';
 import { SeoService } from '../../core/seo/seo.service';
@@ -13,13 +16,19 @@ const PAGE_SIZE = 12;
 
 @Component({
   selector: 'lk-events-browse', standalone: true,
-  imports: [RouterLink, EventCardComponent, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
+  imports: [SavedEventsComponent, RouterLink, EventCardComponent, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
   template: `
     <lk-site-header />
     <main class="container wrap">
       <div class="eyebrow">Discover</div>
       <h1 class="display">All events</h1>
 
+      <lk-saved-events />
+      <div class="shortcuts" role="group" aria-label="Quick dates in India">
+        @for (preset of presets; track preset) {
+          <button class="chip" type="button" (click)="quick(preset, q.value, cat.value, city.value, price.value)">{{ preset }}</button>
+        }
+      </div>
       <form class="filters" (submit)="$event.preventDefault(); apply(q.value, cat.value, city.value, from.value, to.value, price.value)">
         <label class="f wide"><span>Search</span><input #q type="search" [value]="query.q || ''" placeholder="Event, venue or city" maxlength="100" /></label>
         <label class="f"><span>Category</span>
@@ -27,7 +36,7 @@ const PAGE_SIZE = 12;
         <label class="f"><span>City</span>
           <select #city><option value="">All cities</option>@for (c of facets().cities; track c) { <option [value]="c" [selected]="c.toLowerCase() === (query.city || '').toLowerCase()">{{ c }}</option> }</select></label>
         <label class="f"><span>From</span><input #from type="date" [value]="query.from || ''" /></label>
-        <label class="f"><span>To</span><input #to type="date" [value]="query.to || ''" /></label>
+        <label class="f"><span>To</span><input #to type="date" [attr.min]="from.value || null" [value]="query.to || ''" /></label>
         <label class="f"><span>Max price</span>
           <select #price><option value="">Any price</option>@for (p of prices; track p) { <option [value]="p" [selected]="p === query.maxPrice">Up to ₹{{ p }}</option> }</select></label>
         <div class="f actions"><button class="btn btn-primary" type="submit">Apply</button>@if (hasFilters()) { <a class="btn btn-ghost" routerLink="/events">Clear</a> }</div>
@@ -58,6 +67,7 @@ const PAGE_SIZE = 12;
     <lk-site-footer />
   `,
   styles: [`
+    .shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.shortcuts button{min-height:44px;cursor:pointer}
     .wrap{padding-top:clamp(36px,6vw,72px)}h1{margin:8px 0 28px;font-size:clamp(38px,6vw,64px)}
     .filters{display:grid;grid-template-columns:2fr repeat(5,1fr) auto;gap:12px;align-items:end;padding:18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);margin-bottom:30px}
     .f{display:grid;gap:6px;min-width:0}.f span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
@@ -77,7 +87,10 @@ export class EventsBrowseComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly seo = inject(SeoService);
 
-  readonly prices = [500, 1000, 2500, 5000];
+  readonly presets = presets;
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly retries = new Subject<void>();
+  readonly prices = [250, 500, 1000, 2500, 5000];
   readonly state = signal<'loading' | 'ready' | 'error'>('loading');
   readonly result = signal<PageView<EventCard>>({ items: [], page: 0, size: PAGE_SIZE, total: 0, totalPages: 0 });
   readonly facets = signal<Facets>({ categories: [], cities: [] });
@@ -97,7 +110,8 @@ export class EventsBrowseComponent implements OnInit {
           path: '/events', noindex: this.hasFilters()
         });
       }),
-      switchMap(() => this.fetch())
+      switchMap(() => this.retries.pipe(startWith(undefined), switchMap(() => this.fetch()))),
+      takeUntilDestroyed(this.destroyRef)
     ).subscribe(r => this.accept(r));
   }
 
@@ -106,9 +120,14 @@ export class EventsBrowseComponent implements OnInit {
 
   hasFilters(): boolean { const q = this.query; return !!(q.q || q.category || q.city || q.from || q.to || q.maxPrice !== undefined || (q.page ?? 0) > 0); }
 
+  quick(preset: typeof presets[number], q: string, category: string, city: string, price: string) {
+    const { from, to } = dateRange(preset);
+    this.apply(q, category, city, from, to, price);
+  }
+
   apply(q: string, category: string, city: string, from: string, to: string, price: string): void {
     this.router.navigate(['/events'], { queryParams: { q: q.trim() || null, category: category || null, city: city || null, from: from || null, to: to || null, maxPrice: price || null, page: null } });
   }
   go(page: number): void { this.router.navigate(['/events'], { queryParams: { page: page || null }, queryParamsHandling: 'merge' }); }
-  reload(): void { this.state.set('loading'); this.fetch().subscribe(r => this.accept(r)); }
+  reload(): void { this.state.set('loading'); this.retries.next(); }
 }
