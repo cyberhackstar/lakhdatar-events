@@ -64,7 +64,7 @@
           <p>{{ section.caption }}</p>
           <div class="grid-cards">
             @for (e of section.cards; track e.id; let i = $index) {
-              <lk-event-card [e]="e" [priority]="first && i === 0" />
+              <lk-event-card [e]="e" [reason]="section.reasons?.get(e.id)" [priority]="first && i === 0" />
             }
           </div>
         </section>

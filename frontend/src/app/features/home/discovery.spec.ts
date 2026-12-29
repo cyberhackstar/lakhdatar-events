@@ -19,4 +19,18 @@ describe('Homepage discovery', () => {
     expect(rows[0].cards.map(e => e.id)).toEqual(['b']);
     expect(discoverySections([], [], [], [])).toEqual([]);
   });
+  it('prioritizes organizer and city matches and explains them without recommending unrelated local events', () => {
+    const saved = [{slug:'a',category:'music',city:'Jaipur',organizerSlug:'hall'}];
+    const cards = [
+      {...event('b'),city:'Mumbai'},
+      {...event('c','Theatre'),city:'Jaipur',organizerSlug:'hall'},
+      {...event('d','Sports'),city:'Jaipur'},
+      {...event('e'),city:'JAIPUR',organizerSlug:'hall'}
+    ];
+    const personal = discoverySections([],cards,[],saved)[0];
+    expect(personal.cards.map(card => card.id)).toEqual(['e','c','b']);
+    expect(personal.reasons?.get('c')).toContain('organizer');
+    expect(personal.reasons?.get('b')).toBe('More Music events');
+    expect(discoverySections([],cards,[],[])[0].title).toBe('Upcoming events');
+  });
 });

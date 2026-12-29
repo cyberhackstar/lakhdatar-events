@@ -1,7 +1,7 @@
 import { Component, Injectable, afterNextRender, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-type SavedEvent = { name: string; slug: string; category?: string };
+export type SavedEvent = { name: string; slug: string; category?: string; city?: string; organizerSlug?: string };
 const key = 'lk_saved_events_v1';
 
 @Injectable({ providedIn: 'root' })
@@ -23,10 +23,12 @@ export class SavedEvents {
 
   has(slug: string) { return this.items().some(e => e.slug === slug); }
 
-  toggle({ name, slug, category }: SavedEvent) {
+  toggle(event: SavedEvent & {organizer?: {slug:string} | null}) {
+    const { name, slug, category, city } = event;
+    const organizerSlug = event.organizerSlug ?? event.organizer?.slug;
     this.items.update(items => this.has(slug)
       ? items.filter(e => e.slug !== slug)
-      : [{ name, slug, category }, ...items].slice(0, 50));
+      : [{ name, slug, category, city, organizerSlug }, ...items].slice(0, 50));
     try { localStorage.setItem(key, JSON.stringify(this.items())); }
     catch { this.temporary.set(true); }
   }

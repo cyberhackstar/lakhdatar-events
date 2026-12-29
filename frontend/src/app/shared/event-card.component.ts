@@ -15,6 +15,7 @@ import { SALES_LABEL, canBook, eventDay, eventMonth, eventTime, eventWeekday, ru
         <div class="date" aria-hidden="true"><b>{{ day }}</b><span>{{ month }}</span></div>
       </div>
       <div class="body">
+        @if (reason) { <small class="reason">{{reason}}</small> }
         @if (e.category) { <span class="cat">{{ e.category }}</span> }
         <h3>{{ e.name }}</h3>
         <p class="meta">{{ weekday }} · {{ time }}@if (e.venueName) { · {{ e.venueName }} }@if (e.city) {, {{ e.city }} }</p>
@@ -44,6 +45,7 @@ import { SALES_LABEL, canBook, eventDay, eventMonth, eventTime, eventWeekday, ru
     .date{position:absolute;top:12px;right:12px;z-index:2;width:54px;padding:7px 0 6px;text-align:center;border-radius:14px;background:rgba(8,7,11,.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);display:grid;line-height:1.05}
     .date b{font-size:20px;font-family:var(--display)}.date span{font-size:10px;letter-spacing:.14em;color:var(--gold-2)}
     .body{display:flex;flex-direction:column;gap:8px;padding:18px 20px 20px;flex:1}
+    .reason{color:#a4d7bb;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
     .cat{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold)}
     h3{margin:0;font-size:22px;line-height:1.2;font-weight:600}
     .meta{margin:0;color:#a59eaa;font-size:13.5px;line-height:1.5}
@@ -56,6 +58,7 @@ import { SALES_LABEL, canBook, eventDay, eventMonth, eventTime, eventWeekday, ru
 export class EventCardComponent {
   readonly saved = inject(SavedEvents);
   @Input({ required: true }) e!: EventCard;
+  @Input() reason?: string;
   @Input() priority = false;
   get img() { return safeImage(this.e.coverImageUrl); }
   get label() { return SALES_LABEL[this.e.salesState] || ''; }
