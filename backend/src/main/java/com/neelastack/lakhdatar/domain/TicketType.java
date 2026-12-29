@@ -2,13 +2,24 @@ package com.neelastack.lakhdatar.domain;
 import jakarta.persistence.*; import lombok.Getter; import lombok.Setter; import java.time.Instant; import java.util.UUID;
 @Entity @Table(name="ticket_types") @Getter @Setter
 public class TicketType {
+ @Column(name="step_at") private Integer stepAt;
+ @Column(name="step_price") private Long stepPrice;
+ @Column(name="cap_at") private Integer capAt;
+ @Column(name="cap_price") private Long capPrice;
+ public long inventoryPrice() {
+     if (stepAt==null) return priceMinorUnits;
+     long used=100L*soldQuantity;
+     if (used>=(long)totalQuantity*capAt) return capPrice;
+     if (used>=(long)totalQuantity*stepAt) return stepPrice;
+     return priceMinorUnits;
+ }
  @Column(name="early_price_minor") private Long earlyPriceMinor;
  @Column(name="early_ends_at") private Instant earlyEndsAt;
  public boolean earlyAt(Instant instant) {
      return earlyPriceMinor != null && earlyEndsAt != null && instant.isBefore(earlyEndsAt);
  }
  public long priceAt(Instant instant) {
-     return earlyAt(instant) ? earlyPriceMinor : priceMinorUnits;
+     return earlyAt(instant) ? earlyPriceMinor : inventoryPrice();
  }
  @Column(name="seats_per_row") private Integer seatsPerRow;
  @Column(name="stage_position") private Integer stagePosition;

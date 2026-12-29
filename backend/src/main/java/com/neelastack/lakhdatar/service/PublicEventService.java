@@ -53,7 +53,7 @@ public class PublicEventService {
 
     public record TicketTypeView(UUID id, String name, String description, long priceMinorUnits, String currency,
                                  int availableQuantity, int minPerOrder, int maxPerOrder, String status,
-                                 Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer seatCount, Integer stagePosition, Long regularPriceMinor, Instant earlyEndsAt) {}
+                                 Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer seatCount, Integer stagePosition, Long regularPriceMinor, Instant earlyEndsAt, Long demandCapMinor) {}
 
     public record OrganizerView(String slug, String name, String logoUrl, String description, String website,
                                 String contactEmail, String contactPhone, String address, String supportHours,
@@ -188,7 +188,7 @@ public class PublicEventService {
                 x.priceAt(now), x.getCurrency(), Math.max(0, x.availableQuantity()), x.getMinPerOrder(),
                 x.getMaxPerOrder(), x.getStatus().name(), x.getSaleStartsAt(), x.getSaleEndsAt(), x.getSeatsPerRow(),
                 x.getSeatsPerRow() == null ? null : x.getTotalQuantity(), x.getStagePosition(),
-                x.earlyAt(now) ? x.getPriceMinorUnits() : null, x.earlyAt(now) ? x.getEarlyEndsAt() : null)).toList();
+                x.earlyAt(now) ? x.inventoryPrice() : null, x.earlyAt(now) ? x.getEarlyEndsAt() : null, x.getCapPrice())).toList();
 
         long available = 0, total = 0, onSaleAvailable = 0; Long minPrice = null; boolean hasOnSale = false;
         for (TicketType x : types) {

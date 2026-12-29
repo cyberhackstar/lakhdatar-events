@@ -174,6 +174,10 @@ import { environment } from '../../../environments/environment';
                         <small>Until {{cutoff(t.earlyEndsAt,e)}}</small>
                       </div>
                     }
+                    @if (t.demandCapMinor) {
+                      <p class="demand">Prices vary with inventory, up to {{money(t.demandCapMinor,t.currency)}} per ticket.
+                        Your total is locked when the payment hold begins.</p>
+                    }
                     <div class="type-foot">
                       <span class="stock" [class.sold]="!canSelect(t)">{{ ticketStateLabel(t) }}</span>
                       @if (!t.seatsPerRow && canSelect(t) && bookable(e)) {
@@ -271,6 +275,7 @@ import { environment } from '../../../environments/environment';
     .closed{display:grid;gap:8px;padding:16px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);margin-bottom:16px;justify-items:start}.closed span{color:#b9b2bd;font-size:14px;line-height:1.5}
     .types{display:grid;gap:12px}.type{padding:16px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.02);display:grid;gap:10px}.type.off{opacity:.55}
     .type-top>div:first-child{min-width:0;overflow-wrap:anywhere}.tp del{display:block;font-size:13px;opacity:.7;text-align:right}
+    .demand{color:#e6c98d;font-size:13px;line-height:1.5;margin:10px 0}
     .early{background:#26463d70;color:#a5e6c7;font-weight:600;font-size:14px;padding:10px;border-radius:10px}
     .early small{display:block;margin-top:4px;font-weight:400}
     .type-top{display:flex;justify-content:space-between;gap:14px}.type h3{margin:0;font-size:17px}.type p{margin:4px 0 0;font-size:13px;color:#a59eaa;line-height:1.45}.tp{font-weight:700;font-size:18px;white-space:nowrap}

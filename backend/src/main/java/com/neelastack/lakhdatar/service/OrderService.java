@@ -198,7 +198,7 @@ requestedTypes.add(new TicketTypeRequest(
         EventOffer.Quote offer = request.offerCode() == null ? null :
                 EventOffer.quote(EventOffer.read(jdbc,lockedEvent.getId()),request.offerCode(),lockedTypes,merged,commitNow);
         if (offer != null) total = offer.payableMinor();
-        if ((offer != null || request.expectedTotalMinor() != null) && !Objects.equals(request.expectedTotalMinor(),total))
+        if ((offer != null || request.expectedTotalMinor() != null || lockedTypes.stream().anyMatch(t -> t.getStepAt()!=null)) && !Objects.equals(request.expectedTotalMinor(),total))
             throw new ApiException(HttpStatus.CONFLICT,"PRICE_CHANGED","The price changed. Review your order before paying.");
         Instant expires=Instant.now().plus(props.reservation().effectiveHold());
         Order order=new Order(); order.setOrderNumber(orderNumber()); order.setEventId(lockedEvent.getId()); order.setCustomerName(request.customerName().trim());

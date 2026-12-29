@@ -1,3 +1,4 @@
+import type { DemandDashboard, DemandRule } from './api.models';
 import type { Settlement, SettlementReport } from './api.models';
 import type { Artist, ArtistOption, ArtistProfile, EventOffer, OfferQuote } from './api.models';
 import type { CartLine, GroupPlan, GroupShare } from './api.models';
@@ -76,6 +77,16 @@ export class ApiService {
 
   manageFollow(token: string,confirm: boolean) {
     return this.http.post<void>(this.base+'/public/artist-follow',{token,confirm});
+  }
+
+  demandPricing(event:string,section:string) {
+    return this.http.get<DemandDashboard>(this.base+'/admin/events/'+event+'/pricing/'+section);
+  }
+
+  saveDemandPricing(event:string,section:string,previous:DemandDashboard,rule:DemandRule|null) {
+    return this.http.put<void>(this.base+'/admin/events/'+event+'/pricing/'+section,{
+      enabled:!!rule,rule,previous:previous.rule,expectedBase:previous.baseMinor
+    });
   }
 
   artistOptions(event: string) {
