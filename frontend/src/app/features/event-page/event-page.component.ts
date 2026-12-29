@@ -148,8 +148,16 @@ import { environment } from '../../../environments/environment';
                   <div class="type" tabindex="-1" [id]="'section-' + t.id" [class.off]="!canJoin(e,t) && (!canSelect(t) || !bookable(e))">
                     <div class="type-top">
                       <div><h3>{{ t.name }}</h3>@if (t.description) { <p>{{ t.description }}</p> }</div>
-                      <div class="tp">{{ money(t.priceMinorUnits, t.currency) }}</div>
+                      <div class="tp">
+                        @if (t.regularPriceMinor) { <del>{{money(t.regularPriceMinor,t.currency)}}</del> }
+                        {{ money(t.priceMinorUnits, t.currency) }}
+                      </div>
                     </div>
+                    @if (t.earlyEndsAt && t.regularPriceMinor) {
+                      <div class="early">Early bird · Save {{money(t.regularPriceMinor - t.priceMinorUnits,t.currency)}}
+                        <small>Until {{cutoff(t.earlyEndsAt,e)}}</small>
+                      </div>
+                    }
                     <div class="type-foot">
                       <span class="stock" [class.sold]="!canSelect(t)">{{ ticketStateLabel(t) }}</span>
                       @if (!t.seatsPerRow && canSelect(t) && bookable(e)) {
@@ -171,6 +179,7 @@ import { environment } from '../../../environments/environment';
                   </div>
                 }
               </div>
+              @if (priceNotice()) { <p role="status">{{priceNotice()}}</p> }
               @if (review()) { <p role="alert">Some passes are no longer available and were removed. Review your selection before continuing.</p> }
               <div class="summary" aria-live="polite">
                 <div><span>{{ cartCount() }} {{ cartCount() === 1 ? 'ticket' : 'tickets' }}</span><strong>{{ money(cartTotal(), e.currency) }}</strong></div>
@@ -232,6 +241,9 @@ import { environment } from '../../../environments/environment';
     .book{position:sticky;top:88px}.panel{border:1px solid rgba(212,166,78,.28);border-radius:24px;padding:24px;background:linear-gradient(180deg,#17131c,#100e14);box-shadow:0 30px 80px rgba(0,0,0,.45)}.panel h2{font-size:28px;margin:6px 0 18px}
     .closed{display:grid;gap:8px;padding:16px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);margin-bottom:16px;justify-items:start}.closed span{color:#b9b2bd;font-size:14px;line-height:1.5}
     .types{display:grid;gap:12px}.type{padding:16px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.02);display:grid;gap:10px}.type.off{opacity:.55}
+    .type-top>div:first-child{min-width:0;overflow-wrap:anywhere}.tp del{display:block;font-size:13px;opacity:.7;text-align:right}
+    .early{background:#26463d70;color:#a5e6c7;font-weight:600;font-size:14px;padding:10px;border-radius:10px}
+    .early small{display:block;margin-top:4px;font-weight:400}
     .type-top{display:flex;justify-content:space-between;gap:14px}.type h3{margin:0;font-size:17px}.type p{margin:4px 0 0;font-size:13px;color:#a59eaa;line-height:1.45}.tp{font-weight:700;font-size:18px;white-space:nowrap}
     .type-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}.stock{font-size:12.5px;color:var(--ok)}.stock.sold{color:var(--bad)}.type small{color:var(--muted);font-size:12px}
     .qty{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden}.qty button{width:42px;height:40px;background:transparent;border:0;color:var(--text);font-size:20px;cursor:pointer}.qty button:disabled{opacity:.3;cursor:not-allowed}.qty button:hover:not(:disabled){background:rgba(212,166,78,.15)}.qty output{min-width:34px;text-align:center;font-weight:700}
@@ -264,6 +276,27 @@ export class EventPageComponent implements OnInit {
   readonly failure = signal<'notfound' | 'error' | null>(null);
   readonly cart = signal<Map<string, number>>(new Map());
   readonly nowMs = signal(Date.now());
+  readonly priceNotice = signal('');
+  cutoff(iso: string,e: EventView) { return eventDateTime(iso,e.timezone); }
+
+  refreshExpiredPrices(now: number) {
+    const e = this.event();
+    if (!e || !e.ticketTypes.some(t => t.earlyEndsAt && Date.parse(t.earlyEndsAt) <= now)) return false;
+    let changedSelection = false;
+    const ticketTypes = e.ticketTypes.map(t => {
+      if (!t.earlyEndsAt || !t.regularPriceMinor || Date.parse(t.earlyEndsAt) > now) return t;
+      if (this.quantity(t.id)) changedSelection = true;
+      return {...t, priceMinorUnits:t.regularPriceMinor, earlyEndsAt:undefined, regularPriceMinor:undefined};
+    });
+    const prices = ticketTypes.filter(t => t.status === 'ACTIVE' &&
+      (!t.saleStartsAt || Date.parse(t.saleStartsAt)<=now) && (!t.saleEndsAt || Date.parse(t.saleEndsAt)>now))
+      .map(t => t.priceMinorUnits);
+    const updated = {...e,ticketTypes,startingPriceMinor:prices.length ? Math.min(...prices) : undefined};
+    this.event.set(updated);
+    this.booking.setEvent(updated);
+    if (changedSelection) this.priceNotice.set('Early-bird pricing ended. Please review the updated total.');
+    return changedSelection;
+  }
   readonly cartCount = computed(() => Array.from(this.cart().values()).reduce((a, b) => a + b, 0));
   readonly cartTotal = computed(() => Array.from(this.cart().entries()).reduce((sum, [id, q]) => sum + (this.event()?.ticketTypes.find(t => t.id === id)?.priceMinorUnits || 0) * q, 0));
 
@@ -310,7 +343,14 @@ export class EventPageComponent implements OnInit {
   constructor() {
     const destroy = inject(DestroyRef);
     // Browser-only clock so sale windows flip without a reload. Never runs during server rendering.
-    afterNextRender(() => { const h = setInterval(() => this.nowMs.set(Date.now()), 30000); destroy.onDestroy(() => clearInterval(h)); });
+    afterNextRender(() => {
+      const h = setInterval(() => {
+        const now = Date.now();
+        if (this.event()?.ticketTypes.some(t => t.earlyEndsAt)) this.refreshExpiredPrices(now);
+        if (now - this.nowMs() >= 30000) this.nowMs.set(now);
+      }, 1000);
+      destroy.onDestroy(() => clearInterval(h));
+    });
   }
 
   ngOnInit(): void { this.load(); }
@@ -446,6 +486,7 @@ export class EventPageComponent implements OnInit {
   scrollToTickets() { this.doc.getElementById('tickets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   continueToCheckout() {
     this.nowMs.set(Date.now());
+    if (this.refreshExpiredPrices(this.nowMs())) return;
     const e = this.event(); if (!e || this.cartCount() === 0 || !this.bookable(e)) return;
     const valid = new Map(this.cart());
     for (const [id, q] of valid) { const t = e.ticketTypes.find(x => x.id === id); if (!t || !this.canSelect(t) || q < t.minPerOrder || q > t.maxPerOrder || q > t.availableQuantity) valid.delete(id); }

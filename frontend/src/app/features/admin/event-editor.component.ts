@@ -140,13 +140,20 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
               </div>
               <div class="grid ticket-grid">
                 <label>Name<input formControlName="name" [readonly]="!!group.get('id')?.value && !!group.get('seatsPerRow')?.value" /></label>
-                <label>Price (₹)<input formControlName="priceRupees" type="number" min="1" step="1" inputmode="numeric" /></label>
+                <label>Regular price (₹)<input formControlName="priceRupees" type="number" min="1" step="1" inputmode="numeric" /></label>
                 <label>Total inventory<input formControlName="totalQuantity" type="number" min="1" [readonly]="!!group.get('id')?.value && !!group.get('seatsPerRow')?.value" /></label>
                 <label *ngIf="!group.get('id')?.value || group.get('seatsPerRow')?.value">Seats per row
                   <input formControlName="seatsPerRow" type="number" min="1" max="36" step="1" placeholder="General admission" [readonly]="!!group.get('id')?.value" />
                 </label>
                 <label>Min / order<input formControlName="minPerOrder" type="number" min="1" max="20" /></label>
                 <label>Max / order<input formControlName="maxPerOrder" type="number" min="1" max="20" /></label>
+                <label>Early-bird price (₹)
+                  <input formControlName="earlyRupees" type="number" min="1" step="1" placeholder="Optional" />
+                </label>
+                <label>Early-bird cutoff ({{event.timezone}})
+                  <input formControlName="earlyEndsAt" type="datetime-local" />
+                </label>
+                <small class="wide">The lower price applies until this cutoff. Valid coupons reduce it further. Clear both fields and save to stop early pricing.</small>
                 <label>Sale starts<input formControlName="saleStartsAt" type="datetime-local" /></label>
                 <label>Sale ends<input formControlName="saleEndsAt" type="datetime-local" /></label>
                 <label class="wide">Description<textarea formControlName="description" rows="2"></textarea></label>
@@ -445,6 +452,9 @@ export class EventEditorComponent implements OnChanges, OnDestroy {
       description: [t.description || '', Validators.maxLength(2000)], priceRupees: [Math.round(t.priceMinorUnits / 100), [Validators.required, Validators.min(1), Validators.max(10000000)]],
       totalQuantity: [t.totalQuantity, [Validators.required, Validators.min(1), Validators.max(1000000)]], minPerOrder: [t.minPerOrder, [Validators.required, Validators.min(1), Validators.max(20)]],
       maxPerOrder: [t.maxPerOrder, [Validators.required, Validators.min(1), Validators.max(20)]],
+      earlyRupees: [t.earlyPriceMinor && t.earlyEndsAt && Date.parse(t.earlyEndsAt)>Date.now() ? t.earlyPriceMinor / 100 : null,
+        [Validators.min(1),Validators.max(10000000)]],
+      earlyEndsAt: [t.earlyEndsAt && Date.parse(t.earlyEndsAt)>Date.now() ? this.toLocalInput(t.earlyEndsAt,this.event?.timezone || DEFAULT_TZ) : ''],
       saleStartsAt: [this.toLocalInput(t.saleStartsAt, this.event?.timezone || DEFAULT_TZ)], saleEndsAt: [this.toLocalInput(t.saleEndsAt, this.event?.timezone || DEFAULT_TZ)],
       status: [t.status, Validators.required], soldQuantity: [t.soldQuantity], reservedQuantity: [t.reservedQuantity], availableQuantity: [t.availableQuantity]
     });
@@ -537,8 +547,21 @@ export class EventEditorComponent implements OnChanges, OnDestroy {
     if (v.seatsPerRow != null && !seatRows(v.totalQuantity, v.seatsPerRow).length) {
       this.error = 'Use whole numbers and no more than 26 rows of 36 seats.'; return;
     }
+    const earlyEndsAt = this.optionalIso(v.earlyEndsAt,timezone);
+    const earlyPriceMinor = v.earlyRupees == null ? undefined : Math.round(v.earlyRupees * 100);
+    if (v.earlyEndsAt || earlyPriceMinor != null) {
+      if (!earlyEndsAt || earlyPriceMinor == null || !Number.isInteger(v.earlyRupees) || earlyPriceMinor >= v.priceRupees * 100) {
+        this.error = 'Enter a lower whole-rupee early-bird price and a cutoff, or clear both.'; return;
+      }
+      const cutoff = Date.parse(earlyEndsAt);
+      if (cutoff <= Date.now() || (saleStartsAt && cutoff <= Date.parse(saleStartsAt)) ||
+          (saleEndsAt && cutoff > Date.parse(saleEndsAt))) {
+        this.error = 'The early-bird cutoff must be in the future and within ticket sales.'; return;
+      }
+    }
     const existingId = String(v.id || '');
     const body: Record<string, unknown> = {
+      earlyEndsAt, earlyPriceMinor, ...(existingId ? {clearEarlyPrice: !earlyEndsAt} : {}),
       ...(!existingId && v.seatsPerRow ? {seatsPerRow: v.seatsPerRow} : {}),
       name: String(v.name || '').trim(), description: v.description || '', priceMinorUnits: Math.round(Number(v.priceRupees) * 100), totalQuantity: Number(v.totalQuantity),
       minPerOrder:Number(v.minPerOrder), maxPerOrder:Number(v.maxPerOrder), saleStartsAt, saleEndsAt, clearSaleStartsAt: !v.saleStartsAt, clearSaleEndsAt: !v.saleEndsAt, status:v.status

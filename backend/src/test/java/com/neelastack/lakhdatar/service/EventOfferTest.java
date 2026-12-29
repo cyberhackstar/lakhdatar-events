@@ -8,6 +8,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EventOfferTest {
+    @Test void earlyPriceEndsAtExactCutoff() {
+        var type = new com.neelastack.lakhdatar.domain.TicketType();
+        type.setPriceMinorUnits(12000L);
+        assertEquals(12000L,type.priceAt(Instant.EPOCH));
+        type.setEarlyPriceMinor(8900L);
+        type.setEarlyEndsAt(Instant.EPOCH);
+        assertEquals(8900L,type.priceAt(Instant.EPOCH.minusNanos(1)));
+        assertEquals(12000L,type.priceAt(Instant.EPOCH));
+    }
+
     @Test void unitRoundingPreservesPaiseAndLargeAmounts() {
         assertEquals(8003, EventOffer.unit(10003,20));
         assertEquals(Long.MAX_VALUE, EventOffer.unit(Long.MAX_VALUE,0));

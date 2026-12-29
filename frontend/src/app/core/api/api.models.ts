@@ -3,6 +3,8 @@ import { BrandConfig } from '../branding/branding.model';
 export interface CartLine { ticketTypeId: string; quantity: number; seats?: string[]; }
 
 export interface TicketTypeView {
+  regularPriceMinor?: number;
+  earlyEndsAt?: string;
   seatsPerRow?: number;
   stagePosition?: number;
   seatCount?: number;
@@ -177,6 +179,8 @@ export interface MfaEnrollment {
 
 
 export interface AdminTicketView {
+  earlyPriceMinor?: number;
+  earlyEndsAt?: string;
   seatsPerRow?: number;
   stagePosition?: number;
   id: string; name: string; description?: string; priceMinorUnits: number; currency: string;

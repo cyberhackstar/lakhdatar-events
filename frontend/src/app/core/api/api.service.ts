@@ -60,7 +60,10 @@ export class ApiService {
     return this.http.get<string[]>(`${this.base}/public/seating/${encodeURIComponent(id)}`);
   }
 
-  event(slug: string) { return this.http.get<EventView>(`${this.base}/public/events/${encodeURIComponent(slug)}`); }
+  event(slug: string, fresh = false) {
+    const url = `${this.base}/public/events/${encodeURIComponent(slug)}`;
+    return this.http.get<EventView>(fresh ? url + '?refresh=' + Date.now() : url);
+  }
 
   joinAlert(ticketTypeId: string, email: string) {
     return this.http.post<void>(`${this.base}/public/ticket-alerts`, {ticketTypeId,email});

@@ -70,7 +70,8 @@ declare global {
 
             <div class="checkout-error" *ngIf="error" role="alert">{{ error }} <a *ngIf="seatConflict" [routerLink]="['/events',e.slug]" fragment="tickets">Choose seats again</a><a *ngIf="recoveryOrderNumber" routerLink="/recover" [queryParams]="{order: recoveryOrderNumber}">Recover this order →</a></div>
 
-            <button class="pay" type="submit" [disabled]="checkingOffer || form.invalid || paymentState !== 'idle' || paymentModalOpen || reservationExpired">
+            <button type="button" class="pay" *ngIf="priceReview" (click)="refreshPrices()" [disabled]="refreshing">{{refreshing ? 'Checking prices…' : 'Refresh ticket prices'}}</button>
+            <button *ngIf="!priceReview" class="pay" type="submit" [disabled]="checkingOffer || form.invalid || paymentState !== 'idle' || paymentModalOpen || reservationExpired">
               <span>{{ paymentButtonLabel }}</span>
               <span>→</span>
             </button>
@@ -86,7 +87,7 @@ declare global {
           <div class="summary-venue">{{ e.venueName || 'Venue' }}<br>{{ e.venueAddress || e.city || '' }}</div>
           <div class="summary-rule"></div>
           <div class="line" *ngFor="let item of lineItems">
-            <span>{{ item.type.name }} × {{ item.quantity }}<small *ngIf="item.seats?.length"><br>Seats {{ item.seats?.join(', ') }}</small></span>
+            <span>{{ item.type.name }} × {{ item.quantity }}<small *ngIf="item.type.regularPriceMinor"><br>Early bird · Save ₹{{ ((item.type.regularPriceMinor || 0) - item.type.priceMinorUnits) * item.quantity / 100 | number:'1.0-2' }}</small><small *ngIf="item.seats?.length"><br>Seats {{ item.seats?.join(', ') }}</small></span>
             <strong>₹{{ item.total / 100 | number:'1.0-2' }}</strong>
           </div>
           <div class="summary-rule"></div>
@@ -196,6 +197,27 @@ export class CheckoutComponent implements OnInit, OnDestroy {
     }
   }
 
+  priceReview = false;
+  refreshing = false;
+  refreshPrices() {
+    if (!this.event || this.refreshing || !this.priceReview) return;
+    this.refreshing = true;
+    this.api.event(this.event.slug,true).subscribe({
+      next: event => {
+        this.refreshing = false;
+        this.event = event;
+        this.booking.setEvent(event);
+        this.offer = undefined;
+        this.offerMessage = '';
+        this.priceReview = false;
+        const problem = this.validateCart();
+        this.seatConflict = !!problem;
+        this.error = problem || 'Prices updated. Review the total before paying.';
+      },
+      error: () => { this.refreshing = false; this.error = 'Could not refresh prices. Please try again.'; }
+    });
+  }
+
   offer?: OfferQuote;
   offerMessage = '';
   checkingOffer = false;
@@ -218,7 +240,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
     this.api.quoteOffer(this.event.id,code.trim(),this.cart).subscribe({
       next: quote => {
         this.checkingOffer = false;
-        if (quote.subtotalMinor !== this.total) { this.offerMessage = 'Prices changed. Select your tickets again.'; return; }
+        if (quote.subtotalMinor !== this.total) { this.priceReview = true; this.error = 'Refresh ticket prices before applying this code.'; return; }
         this.offer = quote;
         this.offerMessage = 'Discount applied.';
         this.error = '';
@@ -228,7 +250,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
   }
 
   beginPayment(enteredCode = ''): void {
-    if (this.checkingOffer) return;
+    if (this.checkingOffer || this.priceReview) return;
     if (!this.offer && enteredCode.trim()) {
       this.error = 'Apply your offer code or clear it before paying.';
       return;
@@ -271,6 +293,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
           this.offer = undefined;
           this.offerMessage = 'Review prices and reapply your code.';
         }
+        this.priceReview = code === 'PRICE_CHANGED';
         this.seatConflict = ['SEAT_TAKEN','INVALID_SEATS','SOLD_OUT'].includes(code);
         if (code === 'RESERVATION_EXPIRED' || code === 'ORDER_CLOSED') this.booking.clearCheckoutSession();
         this.error = e?.error?.message || 'We could not start secure checkout. Please retry.';

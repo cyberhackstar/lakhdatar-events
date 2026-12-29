@@ -10,6 +10,28 @@ import { BookingStoreService } from '../../shared/booking-store.service';
 import { EventPageComponent } from './event-page.component';
 
 describe('Selection at checkout', () => {
+  it('updates selected tickets at the cutoff without losing quantity or seats', () => {
+    const setEvent = vi.fn();
+    TestBed.configureTestingModule({providers:[
+      {provide:ApiService,useValue:{}},{provide:ActivatedRoute,useValue:{}},
+      {provide:Router,useValue:{}},{provide:SeoService,useValue:{}},
+      {provide:BookingStoreService,useValue:{setEvent}}
+    ]});
+    const page = TestBed.runInInjectionContext(() => new EventPageComponent());
+    const end = Date.now() + 5000;
+    page.event.set({ticketTypes:[{id:'a',name:'VIP',status:'ACTIVE',priceMinorUnits:8000,
+      regularPriceMinor:10000,earlyEndsAt:new Date(end).toISOString()}]} as EventView);
+    page.cart.set(new Map([['a',2]]));
+    page.seats.set(new Map([['a',['A1','A2']]]));
+    expect(page.refreshExpiredPrices(end-1)).toBe(false);
+    expect(page.cartTotal()).toBe(16000);
+    expect(page.refreshExpiredPrices(end)).toBe(true);
+    expect(page.cartTotal()).toBe(20000);
+    expect(page.seats().get('a')).toEqual(['A1','A2']);
+    expect(page.event()?.startingPriceMinor).toBe(10000);
+    expect(setEvent).toHaveBeenCalledTimes(1);
+  });
+
   it('requires review if a pass expires and blocks checkout after event sales close', () => {
     const navigate = vi.fn(), setCart = vi.fn();
     TestBed.configureTestingModule({ providers: [
