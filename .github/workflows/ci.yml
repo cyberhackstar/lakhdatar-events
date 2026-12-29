@@ -232,7 +232,7 @@ jobs:
           for _ in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:3000/healthz >/dev/null && \
                curl -fsS http://127.0.0.1:3000/ | grep -q '<title>'; then
-              for path in transfer ticket-alert; do
+              for path in transfer ticket-alert artist-follow; do
                 headers=$(curl -fsS -D - -o /dev/null "http://127.0.0.1:3000/$path")
                 grep -iq '^cache-control:.*no-store' <<< "$headers"
                 grep -iq '^x-robots-tag:.*noindex' <<< "$headers"

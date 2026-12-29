@@ -47,6 +47,7 @@ public class PublicEventService {
     private final TicketTypeRepository ticketTypes;
     private final EventCatalogRepository catalog;
     private final BrandService brand;
+    private final ArtistService artists;
 
     // ------------------------------------------------------------------ DTOs
 
@@ -65,7 +66,7 @@ public class PublicEventService {
                             List<String> gallery, List<String> highlights, Instant bookingStartsAt, Instant bookingEndsAt,
                             String terms, String refundPolicy, String ageRestriction, String city, String state,
                             String country, String mapUrl, boolean featured, String status, String salesState,
-                            Long startingPriceMinor, OrganizerView organizer, String paymentProvider) {}
+                            Long startingPriceMinor, OrganizerView organizer, String paymentProvider, List<ArtistService.Artist> artists) {}
 
     public record EventCard(UUID id, String slug, String name, String shortDescription, String category,
                             String coverImageUrl, Instant startsAt, Instant endsAt, String timezone, String venueName,
@@ -215,7 +216,7 @@ public class PublicEventService {
                 e.getTerms() != null ? e.getTerms() : (o == null ? null : o.getTerms()), e.getRefundPolicy(), e.getAgeRestriction(),
                 v == null ? null : v.getCity(), v == null ? null : v.getState(), v == null ? null : v.getCountry(),
                 v == null ? null : v.getMapUrl(), e.isFeatured(), e.getStatus().name(),
-                salesState(e, hasOnSale, onSaleAvailable, total, now), minPrice, ov, e.getPaymentProvider().name());
+                salesState(e, hasOnSale, onSaleAvailable, total, now), minPrice, ov, e.getPaymentProvider().name(), artists.lineup(e.getId()));
     }
 
     // ------------------------------------------------------------------ helpers

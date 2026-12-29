@@ -1,4 +1,4 @@
-import type { EventOffer, OfferQuote } from './api.models';
+import type { Artist, ArtistOption, ArtistProfile, EventOffer, OfferQuote } from './api.models';
 import type { CartLine } from './api.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
@@ -63,6 +63,32 @@ export class ApiService {
   event(slug: string, fresh = false) {
     const url = `${this.base}/public/events/${encodeURIComponent(slug)}`;
     return this.http.get<EventView>(fresh ? url + '?refresh=' + Date.now() : url);
+  }
+
+  artist(id: string) {
+    return this.http.get<ArtistProfile>(this.base+'/public/artists/'+encodeURIComponent(id));
+  }
+
+  followArtist(id: string,email: string) {
+    return this.http.post<void>(this.base+'/public/artists/'+id+'/follow',{email});
+  }
+
+  manageFollow(token: string,confirm: boolean) {
+    return this.http.post<void>(this.base+'/public/artist-follow',{token,confirm});
+  }
+
+  artistOptions(event: string) {
+    return this.http.get<ArtistOption[]>(this.base+'/admin/events/'+event+'/artists');
+  }
+
+  saveArtist(event: string,{id,...body}: Artist) {
+    const url = this.base+'/admin/events/'+event+'/artists';
+    return id ? this.http.put<string>(url+'/'+id,body) : this.http.post<string>(url,body);
+  }
+
+  changeLineup(event: string,id: string,add: boolean) {
+    const url = this.base+'/admin/events/'+event+'/lineup/'+id;
+    return add ? this.http.put<void>(url,{}) : this.http.delete<void>(url);
   }
 
   joinAlert(ticketTypeId: string, email: string) {

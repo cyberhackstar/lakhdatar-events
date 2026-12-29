@@ -296,6 +296,7 @@ public class EventManagementService {
         validateWindow(e.getBookingStartsAt(), e.getBookingEndsAt(), e.getStartsAt(), e.getEndsAt());
         e.setStatus(Enums.EventStatus.PUBLISHED);
         if (e.getPublishedAt() == null) e.setPublishedAt(now);
+        if (e.getStartsAt().isAfter(now)) ArtistService.queue(db,e.getId(),null);
         audit.log(actorId, "EVENT_PUBLISHED", "EVENT", e.getPublicId().toString(), null);
     }
 

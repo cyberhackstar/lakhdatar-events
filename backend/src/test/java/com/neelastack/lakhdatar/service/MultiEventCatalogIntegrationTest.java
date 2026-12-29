@@ -541,4 +541,72 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         ApiException ex = assertThrows(ApiException.class, () -> management.updateTicketType(t.getPublicId(), shrink, 1L, "ADMIN"));
         assertEquals("INVENTORY_BELOW_COMMITTED", ex.code());
     }
+
+    @Autowired private ArtistService artists;
+
+    @Test void artistFollowsRequireConsentRespectOwnershipAndOnlyAnnouncePublishedLineupsOnce() {
+        User admin = new User();
+        admin.setEmail("artist-admin-"+UUID.randomUUID()+"@test.invalid");
+        admin.setPasswordHash("test-only");
+        admin.setFullName("Artist Admin");
+        admin.setRole(Enums.UserRole.ADMIN);
+        var actor = new com.neelastack.lakhdatar.security.UserPrincipal(users.saveAndFlush(admin).getId(),admin.getEmail(),"ADMIN",true);
+        var org = organizer("arts");
+        var first = event(org,"first",Enums.EventStatus.DRAFT,4,"Jaipur","Music");
+        type(first,"GA",10000,10);
+        var other = event(organizer("other"),"other",Enums.EventStatus.PUBLISHED,5,"Delhi","Music");
+        var details = new ArtistService.Details("Studio Trio","Jazz","Live music",null);
+        var id = artists.save(first.getPublicId(),null,details,actor);
+        assertThrows(ApiException.class,()->artists.profile(id));
+        assertThrows(ApiException.class,()->artists.change(other.getPublicId(),id,true,actor));
+        assertThrows(ApiException.class,()->artists.save(other.getPublicId(),id,details,actor));
+        management.publish(first.getPublicId(),actor.userId(),"ADMIN");
+        assertEquals(first.getSlug(),artists.profile(id).shows().getFirst().slug());
+        var sent = new java.util.ArrayList<ArtistFollowService.Delivery>();
+        var mail = new TicketAlertMailer(null) {
+            boolean fail = true;
+            @Override boolean enabled() { return true; }
+            @Override void sendArtist(ArtistFollowService.Delivery msg) {
+                if (msg.slug()!=null && fail) {
+                    fail=false;
+                    throw new org.springframework.mail.MailSendException("test");
+                }
+                sent.add(msg);
+            }
+        };
+        var follows = new ArtistFollowService(jdbc,artists,rateLimits,mail);
+        String client = UUID.randomUUID().toString();
+        follows.join(id,"Fan@example.org",client);
+        follows.join(id,"fan@example.org",client);
+        follows.processBatch();
+        assertEquals(1,sent.size());
+        assertNull(sent.getFirst().slug());
+        assertEquals(0,artists.options(first.getPublicId(),actor).getFirst().followers());
+        var token = sent.getFirst().token();
+        follows.manage(token,true);
+        assertEquals(1,artists.options(first.getPublicId(),actor).getFirst().followers());
+        var next = event(org,"second",Enums.EventStatus.DRAFT,6,"Delhi","Music");
+        type(next,"GA",10000,10);
+        artists.change(next.getPublicId(),id,true,actor);
+        assertEquals(1,artists.profile(id).shows().size());
+        management.publish(next.getPublicId(),actor.userId(),"ADMIN");
+        follows.processBatch();
+        assertEquals(1,sent.size());
+        artists.change(next.getPublicId(),id,false,actor);
+        jdbc.update("update artist_messages set next_attempt=now() where event_id=?",next.getId());
+        follows.processBatch();
+        assertEquals(1,sent.size());
+        artists.change(next.getPublicId(),id,true,actor);
+        follows.processBatch();
+        follows.processBatch();
+        assertEquals(2,sent.size());
+        assertEquals(next.getSlug(),sent.getLast().slug());
+        var last = event(org,"third",Enums.EventStatus.PUBLISHED,7,"Delhi","Music");
+        artists.change(last.getPublicId(),id,true,actor);
+        follows.manage(token,false);
+        follows.processBatch();
+        assertEquals(2,sent.size());
+        assertThrows(ApiException.class,()->follows.manage(token,true));
+        follows.stop();
+    }
 }
