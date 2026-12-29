@@ -133,9 +133,18 @@ import { environment } from '../../../environments/environment';
                   <a class="btn btn-ghost" routerLink="/events">Browse other events</a>
                 </div>
               }
+              @if (zones().length) {
+                <nav class="zones" aria-label="Seating zones">
+                  <div>STAGE</div>
+                  @for (zone of zones(); track zone.id) {
+                    <button type="button" (click)="focusZone(zone.id)"><b>{{ zone.stagePosition }} · {{ zone.name }}</b>
+                      <span>{{ money(zone.priceMinorUnits, zone.currency) }} · {{ ticketStateLabel(zone) }}</span></button>
+                  }
+                </nav>
+              }
               <div class="types">
                 @for (t of e.ticketTypes; track t.id) {
-                  <div class="type" [class.off]="!canSelect(t) || !bookable(e)">
+                  <div class="type" tabindex="-1" [id]="'section-' + t.id" [class.off]="!canSelect(t) || !bookable(e)">
                     <div class="type-top">
                       <div><h3>{{ t.name }}</h3>@if (t.description) { <p>{{ t.description }}</p> }</div>
                       <div class="tp">{{ money(t.priceMinorUnits, t.currency) }}</div>
@@ -192,6 +201,8 @@ import { environment } from '../../../environments/environment';
     }
   `,
   styles: [`
+    .zones{margin:18px 0;text-align:center}.zones div{margin:auto;width:76%;border-top:3px solid var(--event-primary);border-radius:50%;padding:9px;font-size:11px;letter-spacing:.25em}
+    .zones button{display:block;width:100%;cursor:pointer;border:0;font:inherit;border-radius:9px;padding:9px;background:#a68b6520;color:inherit;text-decoration:none;margin-top:5px;overflow-wrap:anywhere}.zones button:hover,.zones button:focus-visible{outline:2px solid var(--event-primary)}.zones span{display:block;font-size:12px}.type{scroll-margin-top:100px}.type:focus{outline:2px solid var(--event-primary)}
     .page{padding-bottom:0}
     .planning{display:flex;gap:8px;flex-wrap:wrap}.planning button{cursor:pointer;min-height:44px;background:rgba(12,10,16,.72)}.planning button[aria-pressed=true]{color:var(--gold-2);border-color:var(--gold)}
     .hero{position:relative;overflow:hidden;min-height:clamp(420px,62vh,640px);display:flex;align-items:flex-end;border-bottom:1px solid var(--line);background:radial-gradient(circle at 15% 25%,color-mix(in srgb,var(--event-secondary) 60%,transparent),transparent 45%),radial-gradient(circle at 85% 10%,color-mix(in srgb,var(--event-primary) 28%,transparent),transparent 40%),#0d0b11}
@@ -238,6 +249,14 @@ export class EventPageComponent implements OnInit {
   private readonly response = inject(RESPONSE_INIT, { optional: true });
 
   readonly event = signal<EventView | null>(null);
+  focusZone(id: string) {
+    const section = this.doc.getElementById('section-' + id);
+    section?.focus({preventScroll:true});
+    section?.scrollIntoView({block:'center'});
+  }
+  readonly zones = computed(() => (this.event()?.ticketTypes ?? [])
+    .filter(t => t.seatsPerRow && t.stagePosition)
+    .sort((a, b) => a.stagePosition! - b.stagePosition!));
   readonly failure = signal<'notfound' | 'error' | null>(null);
   readonly cart = signal<Map<string, number>>(new Map());
   readonly nowMs = signal(Date.now());

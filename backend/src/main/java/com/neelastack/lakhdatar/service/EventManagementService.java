@@ -67,7 +67,7 @@ public class EventManagementService {
     public record TicketTypeCreated(UUID id, String name) {}
     public record AdminTicketView(UUID id, String name, String description, long priceMinorUnits, String currency,
                                   int totalQuantity, int soldQuantity, int reservedQuantity, int availableQuantity,
-                                  int minPerOrder, int maxPerOrder, String status, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow) {}
+                                  int minPerOrder, int maxPerOrder, String status, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer stagePosition) {}
     public record PublishReadinessView(boolean ready, List<String> blockers, List<String> warnings) {}
     public record AdminEventView(UUID id, String slug, String name, String shortDescription, String description,
                                  String category, Instant startsAt, Instant endsAt, Integer capacity, String timezone,
@@ -159,6 +159,7 @@ public class EventManagementService {
         var tierNames = new java.util.HashSet<String>();
         var seatedNames = new java.util.HashSet<String>();
         long ticketCapacity = 0;
+        int stagePosition = 0;
         if (r.ticketTypes() != null) for (CreateTicketType x : r.ticketTypes()) {
             if (x.name() == null || x.name().isBlank() || x.name().trim().length() > 120 || x.priceMinorUnits() <= 0 || x.totalQuantity() <= 0)
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TICKET_TYPE", "Ticket name, price and quantity are invalid");
@@ -185,6 +186,7 @@ public class EventManagementService {
             tierNames.add(section);
             if (x.seatsPerRow() != null) seatedNames.add(section);
             SeatPlan.configure(t, x.seatsPerRow());
+            if (x.seatsPerRow() != null) t.setStagePosition(++stagePosition);
             ticketTypes.save(t); ticketCapacity = Math.addExact(ticketCapacity, x.totalQuantity());
         }
         if (e.getCapacity() != null && ticketCapacity > e.getCapacity())
@@ -205,7 +207,7 @@ public class EventManagementService {
                 .map(t -> new AdminTicketView(t.getPublicId(), t.getName(), t.getDescription(), t.getPriceMinorUnits(),
                         t.getCurrency(), t.getTotalQuantity(), t.getSoldQuantity(), t.getReservedQuantity(),
                         Math.max(0, t.availableQuantity()), t.getMinPerOrder(), t.getMaxPerOrder(),
-                        t.getStatus().name(), t.getSaleStartsAt(), t.getSaleEndsAt(), t.getSeatsPerRow())).toList();
+                        t.getStatus().name(), t.getSaleStartsAt(), t.getSaleEndsAt(), t.getSeatsPerRow(), t.getStagePosition())).toList();
         return new AdminEventView(e.getPublicId(), e.getSlug(), e.getName(), e.getShortDescription(), e.getDescription(),
                 e.getCategory(), e.getStartsAt(), e.getEndsAt(), e.getCapacity(), e.getTimezone(), e.getCurrency(),
                 v == null ? null : v.getName(), v == null ? null : v.getAddress(), v == null ? null : v.getCity(),
@@ -407,6 +409,14 @@ public class EventManagementService {
         t.setMinPerOrder(x.minPerOrder()); t.setMaxPerOrder(x.maxPerOrder()); t.setSaleStartsAt(x.saleStartsAt()); t.setSaleEndsAt(x.saleEndsAt());
         t.setStatus(Enums.TicketTypeStatus.ACTIVE);
         SeatPlan.configure(t, x.seatsPerRow());
+        if (x.seatsPerRow() != null) {
+            var sections = ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(e.getId()).stream()
+                    .filter(section -> section.getSeatsPerRow() != null).toList();
+            if (sections.stream().allMatch(section -> section.getStagePosition() != null)) {
+                int last = sections.stream().mapToInt(TicketType::getStagePosition).max().orElse(0);
+                t.setStagePosition(last + 1);
+            }
+        }
         checkSectionName(t, t.getName());
         checkCapacity(e, 0, x.totalQuantity());
         ticketTypes.save(t);

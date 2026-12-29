@@ -272,6 +272,26 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertNotNull(a);
     }
 
+    @Test void stageOrderIsIndependentOfPriceAndGeneralAdmission() {
+        User admin = new User();
+        admin.setEmail("zone-admin-" + UUID.randomUUID() + "@test.invalid");
+        admin.setPasswordHash("test-only");
+        admin.setFullName("Venue Admin");
+        admin.setRole(Enums.UserRole.ADMIN);
+        Long actor = users.saveAndFlush(admin).getId();
+        Event e = event(organizer("zones"), "hall", Enums.EventStatus.PUBLISHED, 5, "Jaipur", "Music");
+        type(e, "Standing", 10000, 10);
+        for (var name : List.of("VIP", "Regular")) {
+            var request = new EventManagementService.CreateTicketType(name, "", name.equals("VIP") ? 50000 : 20000,
+                    50, 1, 5, null, null, 10);
+            management.addTicketType(e.getPublicId(), request, actor, "ADMIN");
+        }
+        var passes = publicEvents.getBySlug(e.getSlug()).ticketTypes();
+        assertNull(passes.get(0).stagePosition());
+        assertEquals(2, passes.get(1).stagePosition());
+        assertEquals(1, passes.get(2).stagePosition());
+    }
+
     @Test void lifecycleTransitionsAreGuarded() {
         User admin = new User();
         admin.setEmail("lifecycle-admin-" + UUID.randomUUID() + "@test.invalid");

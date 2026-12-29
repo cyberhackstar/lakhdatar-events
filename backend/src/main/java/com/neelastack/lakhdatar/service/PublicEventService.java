@@ -52,7 +52,7 @@ public class PublicEventService {
 
     public record TicketTypeView(UUID id, String name, String description, long priceMinorUnits, String currency,
                                  int availableQuantity, int minPerOrder, int maxPerOrder, String status,
-                                 Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer seatCount) {}
+                                 Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer seatCount, Integer stagePosition) {}
 
     public record OrganizerView(String slug, String name, String logoUrl, String description, String website,
                                 String contactEmail, String contactPhone, String address, String supportHours,
@@ -185,7 +185,7 @@ public class PublicEventService {
         List<TicketTypeView> t = types.stream().map(x -> new TicketTypeView(x.getPublicId(), x.getName(), x.getDescription(),
                 x.getPriceMinorUnits(), x.getCurrency(), Math.max(0, x.availableQuantity()), x.getMinPerOrder(),
                 x.getMaxPerOrder(), x.getStatus().name(), x.getSaleStartsAt(), x.getSaleEndsAt(), x.getSeatsPerRow(),
-                x.getSeatsPerRow() == null ? null : x.getTotalQuantity())).toList();
+                x.getSeatsPerRow() == null ? null : x.getTotalQuantity(), x.getStagePosition())).toList();
 
         long available = 0, total = 0, onSaleAvailable = 0; Long minPrice = null; boolean hasOnSale = false;
         Instant now = Instant.now();
