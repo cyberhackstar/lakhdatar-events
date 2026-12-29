@@ -70,13 +70,32 @@ public class EventManagementService {
                                   int totalQuantity, int soldQuantity, int reservedQuantity, int availableQuantity,
                                   int minPerOrder, int maxPerOrder, String status, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer stagePosition) {}
     public record PublishReadinessView(boolean ready, List<String> blockers, List<String> warnings) {}
+    public record EventInsights(long capturedMinor, long refundedMinor, long netMinor, long lastSevenDaysMinor,
+                                long sales, long waiting, long issued, long allocated) {}
+
+    private EventInsights insights(Event event, List<AdminTicketView> types) {
+        return db.queryForObject("""
+            select coalesce(sum(amount_minor) filter(where entry_type='SALE'),0),
+                   -coalesce(sum(amount_minor) filter(where entry_type='REFUND'),0),
+                   coalesce(sum(amount_minor),0),
+                   coalesce(sum(amount_minor) filter(where created_at>=now()-interval '7 days'),0),
+                   count(*) filter(where entry_type='SALE'),
+                   (select count(*) from ticket_alerts a join ticket_types t on t.id=a.ticket_type_id
+                      where t.event_id=? and a.confirmed and a.attempts<5)
+              from financial_ledger_entries where event_id=? and currency=?
+            """, (rs,n) -> new EventInsights(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getLong(4),
+                rs.getLong(5),rs.getLong(6),types.stream().mapToLong(AdminTicketView::soldQuantity).sum(),
+                types.stream().mapToLong(AdminTicketView::totalQuantity).sum()),
+                event.getId(),event.getId(),event.getCurrency());
+    }
+
     public record AdminEventView(UUID id, String slug, String name, String shortDescription, String description,
                                  String category, Instant startsAt, Instant endsAt, Integer capacity, String timezone,
                                  String currency, String venueName, String venueAddress, String city, String state,
                                  String mapUrl, String coverImageUrl, List<String> gallery, List<String> highlights,
                                  Instant bookingStartsAt, Instant bookingEndsAt, String terms, String refundPolicy,
                                  String ageRestriction, boolean featured, int displayOrder, String status,
-                                 String organizerName, String organizerSlug, String paymentProvider, String brandingMode, String organizerLogoUrl, String eventLogoUrl, String eventBannerUrl, List<AdminTicketView> ticketTypes, EventOffer offer, EventOffer.Summary offerSummary) {}
+                                 String organizerName, String organizerSlug, String paymentProvider, String brandingMode, String organizerLogoUrl, String eventLogoUrl, String eventBannerUrl, List<AdminTicketView> ticketTypes, EventOffer offer, EventOffer.Summary offerSummary, EventInsights insights) {}
 
     /** Slugs that would collide with fixed catalogue routes (/events/featured etc). */
     private static final java.util.Set<String> RESERVED_SLUGS = java.util.Set.of("featured", "upcoming", "search", "facets", "new", "admin");
@@ -217,7 +236,7 @@ public class EventManagementService {
                 e.isFeatured(), e.getDisplayOrder(), e.getStatus().name(), o == null ? "Event organizer" : o.getName(),
                 o == null ? null : o.getSlug(), e.getPaymentProvider().name(),
                 bFor(e).getBrandingMode(), bFor(e).getOrganizerLogoUrl(), bFor(e).getEventLogoUrl(), bFor(e).getEventBannerUrl(), tv,
-                EventOffer.read(db,e.getId()), EventOffer.summary(db,e.getId()));
+                EventOffer.read(db,e.getId()), EventOffer.summary(db,e.getId()), insights(e,tv));
     }
 
     @Transactional(readOnly = true)

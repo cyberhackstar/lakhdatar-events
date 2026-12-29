@@ -30,6 +30,12 @@ describe('Selection at checkout', () => {
     expect(setCart).not.toHaveBeenCalled();
     expect(page.review()).toBe(true);
     expect(page.cartCount()).toBe(2);
+    const sold = { ...event.ticketTypes[1], availableQuantity: 1, minPerOrder: 2 };
+    expect(page.canJoin(event,sold)).toBe(true);
+    expect(page.canJoin(event,{ ...sold, status:'PAUSED' })).toBe(false);
+    expect(page.canJoin(event,{ ...sold, saleEndsAt:expired })).toBe(false);
+    expect(page.canJoin({ ...event, bookingEndsAt:expired },sold)).toBe(false);
+    expect(page.canJoin({ ...event, salesState:'CANCELLED' },sold)).toBe(false);
     page.continueToCheckout();
     expect(setCart).toHaveBeenCalledWith([{ ticketTypeId: 'b', quantity: 2 }]);
     expect(navigate).toHaveBeenCalledTimes(1);

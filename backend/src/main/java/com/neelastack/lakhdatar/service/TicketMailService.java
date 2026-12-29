@@ -260,6 +260,7 @@ public class TicketMailService {
             }
             Event e = events.findById(o.getEventId()).orElse(null);
             List<Ticket> live = tickets.findByOrderIdOrderByTicketNumberAsc(o.getId()).stream()
+                    .filter(t -> t.getTransferredAt() == null)
                     .filter(t -> t.getStatus() == Enums.TicketStatus.ISSUED || t.getStatus() == Enums.TicketStatus.CHECKED_IN).toList();
             if (e == null || live.isEmpty()) {
                 EnterpriseLog.warn(log, "mail.delivery.skipped", "event.category", "email", "order.id", orderId, "mail.reason", e == null ? "EVENT_NOT_FOUND" : "NO_LIVE_TICKETS");

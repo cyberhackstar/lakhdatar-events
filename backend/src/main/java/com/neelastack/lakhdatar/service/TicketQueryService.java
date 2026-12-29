@@ -27,7 +27,7 @@ public class TicketQueryService {
                              java.time.Instant startsAt, java.time.Instant endsAt, String venueName, String venueAddress,
                              String ticketType, long amountMinorUnits, String currency, java.time.Instant checkedInAt,
                              String source, String issuedByName, int ticketPosition, long orderTicketCount,
-                             String qrDataUri, BrandService.BrandView brand) {}
+                             String qrDataUri, BrandService.BrandView brand, boolean transferable) {}
 
     public TicketView get(UUID id, String token) {
         if (!accessTokens.verify(token, id))
@@ -63,6 +63,9 @@ public class TicketQueryService {
         return new TicketView(t.getPublicId(), t.getTicketNumber(), displayStatus, t.getAttendeeName(), e.getName(),
                 e.getStartsAt(), e.getEndsAt(), v == null ? null : v.getName(), address, tt.getName() + (t.getSeatLabel() == null ? "" : " - Seat " + t.getSeatLabel()), amount,
                 e.getCurrency(), t.getCheckedInAt(), t.getSource().name(), issuerName, position, orderTicketCount,
-                qr.pngDataUri(cred), brand.view(e.getBrandConfigId(), o == null ? "Event organizer" : o.getName()));
+                qr.pngDataUri(cred), brand.view(e.getBrandConfigId(), o == null ? "Event organizer" : o.getName()),
+                t.getTransferredAt() == null && t.getSource() == Enums.TicketSource.ONLINE_PAYMENT
+                && t.getStatus() == Enums.TicketStatus.ISSUED && e.getStatus() == Enums.EventStatus.PUBLISHED
+                && e.getStartsAt().isAfter(java.time.Instant.now()));
     }
 }

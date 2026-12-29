@@ -62,6 +62,14 @@ export class ApiService {
 
   event(slug: string) { return this.http.get<EventView>(`${this.base}/public/events/${encodeURIComponent(slug)}`); }
 
+  joinAlert(ticketTypeId: string, email: string) {
+    return this.http.post<void>(`${this.base}/public/ticket-alerts`, {ticketTypeId,email});
+  }
+
+  manageAlert(token: string, confirm: boolean) {
+    return this.http.post<void>(`${this.base}/public/ticket-alerts/manage`, {token,confirm});
+  }
+
   setOffer(eventId: string, offer: EventOffer | null) {
     const url = `${this.base}/admin/events/${eventId}/offer`;
     return offer ? this.http.put<void>(url, offer) : this.http.delete<void>(url);
@@ -92,6 +100,19 @@ export class ApiService {
 
   recoverCheckout(body: { orderNumber: string; email: string }) {
     return this.http.post<CheckoutResponse>(`${this.base}/public/orders/recover-checkout`, body, { withCredentials: true });
+  }
+
+  requestTransfer(ticketId: string, credential: string) {
+    return this.http.post<void>(`${this.base}/public/transfers/request`, {ticketId}, {headers:{'X-Ticket-Token':credential}});
+  }
+  inviteRecipient(token: string, email: string) {
+    return this.http.post<void>(`${this.base}/public/transfers/invite`, {token,email});
+  }
+  cancelTransfer(token: string) {
+    return this.http.post<void>(`${this.base}/public/transfers/cancel`, {token});
+  }
+  acceptTransfer(token: string, name: string) {
+    return this.http.post<{ticketId:string;accessToken:string}>(`${this.base}/public/transfers/accept`, {token,name});
   }
 
   ticket(ticketId: string, token: string) {

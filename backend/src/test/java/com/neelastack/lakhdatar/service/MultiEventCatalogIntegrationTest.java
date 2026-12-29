@@ -34,6 +34,123 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         properties.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean private TransferMailer transferMail;
+    @Autowired private TicketTransferService transfers;
+    @Autowired private AccessTokenService access;
+    @Autowired private QrCredentialService qr;
+    @Autowired private TicketQueryService views;
+
+    @Test void acceptedTransferRevokesBuyerLinksAndRetainsSeat() {
+        var e = event(organizer("handoff"),"concert",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
+        var tier = type(e,"Front",10000,12);
+        tier.setSeatsPerRow(4);
+        types.saveAndFlush(tier);
+        String key = UUID.randomUUID().toString();
+        var pending = checkout.checkout(seatRequest(e,tier,key,"B3"));
+        var payment = payments.findByProviderOrderId(pending.providerOrderId()).orElseThrow();
+        var captured = new PaymentGatewayProvider.ProviderPayment("transfer-" + UUID.randomUUID(),
+                pending.providerOrderId(),10000,"INR","captured",null,0,null,true);
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),captured).status());
+        var original = tickets.findByOrderIdOrderByTicketNumberAsc(payment.getOrderId()).getFirst();
+        UUID id = original.getPublicId();
+        String credential = access.issue(id);
+        String owner = key+"@example.org";
+        String recipient = "guest@example.org";
+        var messages = new java.util.ArrayList<UUID>();
+        org.mockito.Mockito.doAnswer(call -> {
+            boolean buyer = call.getArgument(3);
+            assertEquals(buyer ? owner : recipient, (String)call.getArgument(0));
+            messages.add(call.getArgument(2));
+            return null;
+        }).when(transferMail).send(org.mockito.Mockito.anyString(),org.mockito.Mockito.anyString(),
+                org.mockito.Mockito.any(UUID.class),org.mockito.Mockito.anyBoolean());
+        assertThrows(ApiException.class, () -> transfers.request(id,"invalid",key));
+        transfers.request(id,credential,key);
+        transfers.invite(messages.get(0),recipient);
+        transfers.cancel(messages.get(0));
+        assertThrows(ApiException.class, () -> transfers.accept(messages.get(1),"Guest"));
+        assertTrue(views.get(id,credential).transferable());
+        transfers.request(id,credential,key);
+        transfers.invite(messages.get(2),recipient);
+        assertThrows(ApiException.class, () -> transfers.accept(messages.get(2),"Wrong token"));
+        var pass = transfers.accept(messages.get(3),"Guest");
+        assertNotEquals(id,pass.ticketId());
+        assertTrue(tickets.findByPublicId(id).isEmpty());
+        assertThrows(ApiException.class, () -> views.get(id,credential));
+        var fresh = tickets.findByPublicId(pass.ticketId()).orElseThrow();
+        assertEquals("B3",fresh.getSeatLabel());
+        assertEquals(original.getId(),fresh.getId());
+        assertFalse(qr.verifyCredential(qr.credentialFor(id),pass.ticketId(),fresh.getQrCredentialHash()));
+        assertTrue(qr.verifyCredential(qr.credentialFor(pass.ticketId()),pass.ticketId(),fresh.getQrCredentialHash()));
+        assertFalse(views.get(pass.ticketId(),pass.accessToken()).transferable());
+        assertTrue(checkout.findForRecovery(pending.orderNumber(),owner).tickets().isEmpty());
+        assertEquals(pass.ticketId(),transfers.accept(messages.get(3),"Other").ticketId());
+        assertEquals("Guest",tickets.findById(original.getId()).orElseThrow().getAttendeeName());
+        assertThrows(ApiException.class, () -> transfers.cancel(messages.get(2)));
+        assertThrows(ApiException.class, () -> transfers.request(pass.ticketId(),pass.accessToken(),key));
+    }
+
+    @Autowired private RateLimitService rateLimits;
+
+    @Test void alertsRequireConsentAndEnoughInventoryAndRetryFailedMail() {
+        var outbox = new java.util.ArrayList<TicketAlertService.Delivery>();
+        var mail = new TicketAlertMailer(null) {
+            boolean fail = true;
+            @Override boolean enabled() { return true; }
+            @Override void send(TicketAlertService.Delivery item) {
+                if (item.confirmed() && fail) {
+                    fail = false;
+                    throw new org.springframework.mail.MailSendException("test");
+                }
+                outbox.add(item);
+            }
+        };
+        var alerts = new TicketAlertService(jdbc,rateLimits,mail);
+        var e = event(organizer("alerts"),"show",Enums.EventStatus.PUBLISHED,2,"Jaipur","Music");
+        var t = type(e,"Balcony",10000,10);
+        t.setMinPerOrder(2);
+        t.setReservedQuantity(10);
+        types.saveAndFlush(t);
+        String client = UUID.randomUUID().toString();
+        alerts.join(t.getPublicId(),"Test@example.org",client);
+        alerts.join(t.getPublicId(),"test@example.org",client);
+        alerts.join(t.getPublicId(),"cancel@example.org",client);
+        alerts.join(t.getPublicId(),"expire@example.org",client);
+        alerts.processBatch();
+        alerts.processBatch();
+        assertEquals(3,outbox.size());
+        assertTrue(outbox.stream().noneMatch(TicketAlertService.Delivery::confirmed));
+        for (var message:outbox) {
+            if (message.email().startsWith("expire")) {
+                jdbc.update("update ticket_alerts set created_at=now()-interval '25 hours' where token=?",message.token());
+                assertThrows(ApiException.class, () -> alerts.manage(message.token(),true));
+            } else {
+                alerts.manage(message.token(),true);
+                if (message.email().startsWith("cancel")) alerts.manage(message.token(),false);
+            }
+        }
+        jdbc.update("update ticket_types set reserved_quantity=9 where id=?",t.getId());
+        alerts.processBatch();
+        assertEquals(3,outbox.size());
+        jdbc.update("update ticket_types set reserved_quantity=8,status='PAUSED' where id=?",t.getId());
+        alerts.processBatch();
+        assertTrue(mail.fail);
+        jdbc.update("update ticket_types set status='ACTIVE' where id=?",t.getId());
+        assertThrows(ApiException.class, () -> alerts.join(t.getPublicId(),"new@example.org",client));
+        alerts.processBatch();
+        assertFalse(mail.fail);
+        alerts.processBatch();
+        assertEquals(3,outbox.size());
+        jdbc.update("update ticket_alerts set next_attempt=now() where ticket_type_id=?",t.getId());
+        alerts.processBatch();
+        alerts.processBatch();
+        assertEquals(4,outbox.size());
+        assertTrue(outbox.getLast().confirmed());
+        assertEquals("test@example.org",outbox.getLast().email());
+        assertEquals(0,jdbc.queryForObject("select count(*) from ticket_alerts where ticket_type_id=?",Integer.class,t.getId()));
+        alerts.stop();
+    }
+
     @Autowired private PublicEventService publicEvents;
     @Autowired private EventManagementService management;
     @Autowired private OrganizerRepository organizers;
@@ -137,7 +254,9 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         var captured = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
                 response.providerOrderId(), 16006L, "INR", "captured", null, 0, null, true);
         assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),captured).status());
-        assertEquals(new EventOffer.Summary(1,16006,4000),management.getForAdmin(e.getPublicId(),actor,"ADMIN").offerSummary());
+        var report = management.getForAdmin(e.getPublicId(),actor,"ADMIN");
+        assertEquals(new EventOffer.Summary(1,16006,4000),report.offerSummary());
+        assertEquals(new EventManagementService.EventInsights(16006,0,16006,16006,1,0,2,12),report.insights());
     }
 
     @Test void simultaneousSeatCheckoutExpiryAndFulfilment() throws Exception {

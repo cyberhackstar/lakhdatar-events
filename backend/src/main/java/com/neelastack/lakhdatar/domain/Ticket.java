@@ -3,6 +3,7 @@ import jakarta.persistence.*; import lombok.Getter; import lombok.Setter; import
 @Entity @Table(name="tickets") @Getter @Setter
 public class Ticket {
  @Column(name="seat_label",length=3) private String seatLabel;
+ @Column(name="transferred_at") private Instant transferredAt;
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(name="public_id",nullable=false,unique=true,updatable=false) private UUID publicId=UUID.randomUUID();
  @Column(name="ticket_number",nullable=false,unique=true,length=40) private String ticketNumber;
