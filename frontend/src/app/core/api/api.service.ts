@@ -1,5 +1,5 @@
 import type { Artist, ArtistOption, ArtistProfile, EventOffer, OfferQuote } from './api.models';
-import type { CartLine } from './api.models';
+import type { CartLine, GroupPlan, GroupShare } from './api.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { API_BASE_URL } from './api.tokens';
@@ -108,7 +108,16 @@ export class ApiService {
     return this.http.post<OfferQuote>(`${this.base}/public/checkout/offer`, {eventId,code,items});
   }
 
+  createGroup(eventId:string,ticketTypeId:string,count:number) {
+    return this.http.post<GroupPlan>(this.base+'/public/groups',{eventId,ticketTypeId,count});
+  }
+
+  group(invite:string) {
+    return this.http.post<GroupPlan>(this.base+'/public/groups/view',{invite});
+  }
+
   checkout(body: {
+    group?: GroupShare;
     offerCode?: string;
     expectedTotalMinor?: number;
     eventId: string;

@@ -35,6 +35,11 @@ declare global {
       <main *ngIf="event as e; else loading" class="checkout-grid">
         <section class="checkout-main">
           <a class="back" [routerLink]="['/events',e.slug]">← Back to event</a>
+          @if (cart[0]?.group; as group) {
+            <p>Group spot {{group.spot}} · You pay only for your ticket.
+              <a routerLink="/group" [fragment]="group.invite">View group</a>
+            </p>
+          }
           <div class="eyebrow">Your details</div>
           <h1>Reserve your evening.</h1>
           <p class="intro">One quick form. Secure payment. Your QR ticket becomes available as soon as payment is confirmed.</p>
@@ -277,7 +282,8 @@ export class CheckoutComponent implements OnInit, OnDestroy {
       idempotencyKey,
       offerCode: this.offer?.code,
       expectedTotalMinor: this.offer?.payableMinor ?? this.total,
-      items: this.cart
+      group: this.cart[0]?.group,
+      items: this.cart.map(({group,...item})=>item)
     }).subscribe({
       next: response => {
         this.recoveryOrderNumber = response.orderNumber;
@@ -538,7 +544,9 @@ export class CheckoutComponent implements OnInit, OnDestroy {
     const phone = this.form.controls.customerPhone.value.trim();
     const cart = [...this.cart].sort((a, b) => a.ticketTypeId.localeCompare(b.ticketTypeId)).map(x => `${x.ticketTypeId}:${x.quantity}` +
       (x.seats?.length ? ':' + [...x.seats].sort().join(',') : '')).join('|');
-    return `${this.event?.id || ''}|${cart}|${email}|${phone}` + (this.offer ? `|${this.offer.code}|${this.offer.payableMinor}` : '');
+    const group = this.cart[0]?.group;
+    const scope = group ? group.invite+'-'+group.spot+'|' : '';
+    return scope + `${this.event?.id || ''}|${cart}|${email}|${phone}` + (this.offer ? `|${this.offer.code}|${this.offer.payableMinor}` : '');
   }
 
   private startCountdown(expiresAt: string): void {

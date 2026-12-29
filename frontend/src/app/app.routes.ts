@@ -10,6 +10,7 @@ export const routes: Routes = [
   { path: 'transfer', title: 'Ticket transfer · neelaEvents', loadComponent: () => import('./features/ticket/transfer.component').then(m => m.TransferComponent) },
   { path: 'ticket-alert', title: 'Ticket alert · neelaEvents', loadComponent: () => import('./features/event-page/manage-alert.component').then(m => m.ManageAlertComponent) },
   { path: 'artist-follow', data: {artist:true}, title: 'Artist alerts · neelaEvents', loadComponent: () => import('./features/event-page/manage-alert.component').then(m => m.ManageAlertComponent) },
+  { path: 'group', title: 'Group booking · neelaEvents', loadComponent: () => import('./features/group/group.component').then(m => m.GroupComponent) },
   { path: 'artists/:id', loadComponent: () => import('./features/event-page/artist.component').then(m => m.ArtistComponent) },
   { path: 'checkout', loadComponent: () => import('./features/checkout/checkout.component').then(m => m.CheckoutComponent) },
   { path: 'payment/success', loadComponent: () => import('./features/payment-result/payment-result.component').then(m => m.PaymentResultComponent) },
