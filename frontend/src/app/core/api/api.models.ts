@@ -185,7 +185,11 @@ export interface AdminTicketView {
 
 export interface PublishReadiness { ready: boolean; blockers: string[]; warnings: string[]; }
 
+export interface EventOffer { code: string; percentOff: number; minimumMinor: number; expiresAt: string; }
+export interface OfferQuote { code: string; percentOff: number; subtotalMinor: number; discountMinor: number; payableMinor: number; }
 export interface AdminEventView {
+  offer?: EventOffer;
+  offerSummary?: {confirmedOrders:number; bookedMinor:number; savedMinor:number};
   id: string; slug: string; name: string; shortDescription?: string; description?: string; category: string;
   startsAt: string; endsAt?: string; capacity?: number; timezone: string; currency: string;
   venueName?: string; venueAddress?: string; city?: string; state?: string; mapUrl?: string; coverImageUrl?: string;

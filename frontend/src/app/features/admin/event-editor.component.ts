@@ -171,6 +171,21 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
           <button class="save-event" type="submit" [disabled]="eventEditsLocked || saving || form.invalid || transitioningAction!==null">{{saving?'Saving…':'Save event changes'}} <span>→</span></button>
         </div>
       </form>
+      <form class="editor-section promotion" [formGroup]="promo" (ngSubmit)="saveOffer(false)">
+        <h3>Event offer</h3>
+        <p>One code per event. Saving replaces the current offer for new checkouts. Existing holds keep their price.</p>
+        <p *ngIf="event.offer as o"><b>{{o.code}}</b> · {{o.percentOff}}% off · valid until {{o.expiresAt | date:'medium':'UTC'}} UTC</p>
+        <fieldset [disabled]="eventEditsLocked || savingOffer">
+          <label>Code<input formControlName="code" placeholder="EARLY20" maxlength="32" autocomplete="off" /></label>
+          <label>Discount (%)<input type="number" min="1" max="90" formControlName="percentOff" /></label>
+          <label>Minimum spend (₹)<input type="number" min="0" formControlName="minimum" /></label>
+          <label>Expires ({{event.timezone}})<input type="datetime-local" formControlName="expiresAt" /></label>
+          <button type="submit" class="small-action" [disabled]="promo.invalid">Save offer</button>
+          <button type="button" class="small-action" *ngIf="event.offer" (click)="saveOffer(true)">Disable code</button>
+        </fieldset>
+        <p role="status">{{offerNotice}}</p>
+        <p *ngIf="event.offerSummary as s">All codes · {{s.confirmedOrders}} confirmed orders · ₹{{s.bookedMinor / 100 | number:'1.0-2'}} booked before refunds · ₹{{s.savedMinor / 100 | number:'1.0-2'}} saved by customers</p>
+      </form>
     </section>
 
     <lk-event-team-panel class="team-panel" *ngIf="event && event.organizerSlug" [eventId]="event.id" [organizerSlug]="event.organizerSlug" />
@@ -179,6 +194,7 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
     <div class="editor-message error standalone" *ngIf="!event && !loading && error" role="alert">{{ error }} <a class="a-btn sm" routerLink="/admin/events">Back to events</a></div>
   `,
   styles: [ADMIN_UI_STYLES, `
+    .promotion{padding:18px;overflow-wrap:anywhere}.promotion fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;border:none;min-width:0;padding:0;align-items:end}.promotion label,.promotion input{display:block;min-width:0;width:100%}.promotion p{font-size:14px;line-height:1.6}
     .preview{overflow:auto;max-height:235px;background:#15111d;color:#f4d591;padding:12px;border-radius:12px;text-align:center}
     .preview div{display:flex;width:max-content;margin:4px auto;gap:4px}.preview span{width:32px;padding:6px 0;font-size:11px;border:1px solid #786440;border-radius:6px}
     .ticket-editor{min-width:0}
@@ -355,7 +371,41 @@ export class EventEditorComponent implements OnChanges, OnDestroy {
     }));
   }
 
+  savingOffer = false;
+  offerNotice = '';
+  readonly promo = this.fb.nonNullable.group({
+    code: ['', [Validators.required,Validators.pattern(/^[a-zA-Z0-9_-]{4,32}$/)]],
+    percentOff: [10, [Validators.required,Validators.min(1),Validators.max(90),Validators.pattern(/^\d+$/)]],
+    minimum: [0, [Validators.required,Validators.min(0),Validators.max(100000000),Validators.pattern(/^\d+$/)]],
+    expiresAt: ['', Validators.required]
+  });
+
+  saveOffer(remove: boolean) {
+    const event = this.event;
+    if (!event || this.savingOffer || this.eventEditsLocked || (!remove && this.promo.invalid)) return;
+    const v = this.promo.getRawValue();
+    const expiresAt = toIsoInZone(v.expiresAt,event.timezone);
+    if (!remove && (!expiresAt || Date.parse(expiresAt) <= Date.now())) {
+      this.offerNotice = 'Choose a future expiry in the event time zone.'; return;
+    }
+    const offer = remove ? null : {code:v.code.toUpperCase(),percentOff:v.percentOff,minimumMinor:v.minimum * 100,expiresAt:expiresAt!};
+    this.savingOffer = true;
+    this.subscriptions.add(this.api.setOffer(event.id,offer).subscribe({
+      next: () => {
+        this.savingOffer = false;
+        if (this.event?.id !== event.id) return;
+        this.event.offer = offer ?? undefined;
+        this.offerNotice = offer ? 'Offer saved.' : 'Code disabled.';
+        if (remove) this.promo.reset();
+      },
+      error: err => { this.savingOffer = false; this.offerNotice = err.error?.message || 'Could not update this offer.'; }
+    }));
+  }
+
   private populate(e: AdminEventView): void {
+    this.offerNotice = '';
+    this.promo.reset(e.offer ? {code:e.offer.code,percentOff:e.offer.percentOff,minimum:e.offer.minimumMinor / 100,
+      expiresAt:this.toLocalInput(e.offer.expiresAt,e.timezone)} : {});
     this.form.patchValue({
       name:e.name, shortDescription:e.shortDescription || '', description:e.description || '', category:e.category || '',
       startsAt:this.toLocalInput(e.startsAt, e.timezone), endsAt:this.toLocalInput(e.endsAt, e.timezone),

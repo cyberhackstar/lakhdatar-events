@@ -24,6 +24,7 @@ import java.util.Objects;
 public class EventManagementService {
     private static final Logger log = LoggerFactory.getLogger(EventManagementService.class);
     private final EventRepository events;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
     private final OrganizerRepository organizers;
     private final EventManagerAssignmentRepository managerAssignments;
     private final EventAccessService eventAccess;
@@ -75,7 +76,7 @@ public class EventManagementService {
                                  String mapUrl, String coverImageUrl, List<String> gallery, List<String> highlights,
                                  Instant bookingStartsAt, Instant bookingEndsAt, String terms, String refundPolicy,
                                  String ageRestriction, boolean featured, int displayOrder, String status,
-                                 String organizerName, String organizerSlug, String paymentProvider, String brandingMode, String organizerLogoUrl, String eventLogoUrl, String eventBannerUrl, List<AdminTicketView> ticketTypes) {}
+                                 String organizerName, String organizerSlug, String paymentProvider, String brandingMode, String organizerLogoUrl, String eventLogoUrl, String eventBannerUrl, List<AdminTicketView> ticketTypes, EventOffer offer, EventOffer.Summary offerSummary) {}
 
     /** Slugs that would collide with fixed catalogue routes (/events/featured etc). */
     private static final java.util.Set<String> RESERVED_SLUGS = java.util.Set.of("featured", "upcoming", "search", "facets", "new", "admin");
@@ -215,7 +216,8 @@ public class EventManagementService {
                 e.getBookingStartsAt(), e.getBookingEndsAt(), e.getTerms(), e.getRefundPolicy(), e.getAgeRestriction(),
                 e.isFeatured(), e.getDisplayOrder(), e.getStatus().name(), o == null ? "Event organizer" : o.getName(),
                 o == null ? null : o.getSlug(), e.getPaymentProvider().name(),
-                bFor(e).getBrandingMode(), bFor(e).getOrganizerLogoUrl(), bFor(e).getEventLogoUrl(), bFor(e).getEventBannerUrl(), tv);
+                bFor(e).getBrandingMode(), bFor(e).getOrganizerLogoUrl(), bFor(e).getEventLogoUrl(), bFor(e).getEventBannerUrl(), tv,
+                EventOffer.read(db,e.getId()), EventOffer.summary(db,e.getId()));
     }
 
     @Transactional(readOnly = true)
@@ -459,6 +461,17 @@ public class EventManagementService {
     }
 
     // ---- shared helpers for the lifecycle operations above
+    @Transactional
+    public void setOffer(UUID id, EventOffer offer, Long actorId, String role) {
+        Event target = managed(id, actorId, role);
+        Event e = events.findByIdForUpdate(target.getId()).orElseThrow();
+        require(e.getStatus() == Enums.EventStatus.DRAFT || e.getStatus() == Enums.EventStatus.PUBLISHED ||
+                e.getStatus() == Enums.EventStatus.UNPUBLISHED, "This event is closed for changes.");
+        if (offer == null) db.update("delete from event_offers where event_id=?",e.getId());
+        else offer.save(db,e.getId());
+        audit.log(actorId,offer == null ? "OFFER_DISABLED" : "OFFER_SAVED","EVENT",id.toString(),null);
+    }
+
     private Event managed(UUID eventPublicId, Long actorId, String role) {
         if (!organizerManagementRole(role)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Only platform administrators or organizer owners can manage event configuration");
