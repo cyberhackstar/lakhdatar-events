@@ -89,6 +89,7 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertTrue(publicEvents.trending("Other-" + city).isEmpty());
     }
 
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired private OrderService checkout;
     @Autowired private TicketReservationRepository holds;
     @Autowired private PaymentRepository payments;
@@ -130,11 +131,18 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ApiException.class, () -> checkout.checkout(changed)).code());
         var old = orders.findByIdempotencyKey(winner).orElseThrow();
         var hold = holds.findByOrderIdOrderByIdAsc(old.getId()).getFirst();
-        hold.setExpiresAt(Instant.now().minusSeconds(1));
-        holds.saveAndFlush(hold);
+        // Move both timestamps together to simulate elapsed time without violating the expiry invariant.
+        assertEquals(1, jdbc.update("update ticket_reservations set created_at = now() - interval '21 minutes', " +
+                "expires_at = now() - interval '1 minute' where id = ?", hold.getId()));
         reservations.expireReservationAndOrder(hold.getId());
         assertTrue(publicEvents.occupiedSeats(t.getPublicId()).isEmpty());
         var fresh = checkout.checkout(seatRequest(e, t, UUID.randomUUID().toString(), "B2"));
+        var previous = payments.findByOrderId(old.getId()).orElseThrow();
+        var late = new PaymentGatewayProvider.ProviderPayment("late-" + UUID.randomUUID(),
+                previous.getProviderOrderId(), 10000L, "INR", "captured", null, 0, null, true);
+        assertEquals("REFUND_PENDING", checkout.reconcileCapturedPayment(previous.getId(), late).status());
+        assertTrue(tickets.findByOrderIdOrderByTicketNumberAsc(old.getId()).isEmpty());
+        assertEquals(java.util.Set.of("B2"), publicEvents.occupiedSeats(t.getPublicId()));
         var payment = payments.findByProviderOrderId(fresh.providerOrderId()).orElseThrow();
         var captured = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
                 fresh.providerOrderId(), 10000L, "INR", "captured", null, 0, null, true);
