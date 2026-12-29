@@ -4,6 +4,7 @@ export interface CartLine { ticketTypeId: string; quantity: number; seats?: stri
 
 export interface TicketTypeView {
   seatsPerRow?: number;
+  stagePosition?: number;
   seatCount?: number;
   id: string;
   name: string;
@@ -176,6 +177,7 @@ export interface MfaEnrollment {
 
 export interface AdminTicketView {
   seatsPerRow?: number;
+  stagePosition?: number;
   id: string; name: string; description?: string; priceMinorUnits: number; currency: string;
   totalQuantity: number; soldQuantity: number; reservedQuantity: number; availableQuantity: number;
   minPerOrder: number; maxPerOrder: number; status: string; saleStartsAt?: string; saleEndsAt?: string;

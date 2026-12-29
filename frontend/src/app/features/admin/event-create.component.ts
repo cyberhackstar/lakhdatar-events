@@ -1,3 +1,4 @@
+import { VenueDesignerComponent } from './venue-designer.component';
 import { DecimalPipe } from '@angular/common';
 import { Component, OnInit, effect, inject } from '@angular/core';
 import { AbstractControl, FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -10,7 +11,7 @@ import { AdminStore } from './admin-store.service';
 @Component({
   selector: 'lk-event-create',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, DecimalPipe],
+  imports: [VenueDesignerComponent, ReactiveFormsModule, RouterLink, DecimalPipe],
   template: `
     <a class="back" routerLink="/admin/events">← All events</a>
     <div class="page-head">
@@ -119,6 +120,12 @@ import { AdminStore } from './admin-store.service';
         }
       </div>
       <button type="button" class="a-btn add" (click)="addTicket()">＋ Add ticket type</button>
+      <div class="presets">Add a seated section and set its price
+        @for (label of presets; track label) {
+          <button class="a-btn" type="button" (click)="addSection(label)">＋ {{ label }}</button>
+        }
+      </div>
+      <lk-venue-designer [tickets]="tickets" />
 
       @if (error) { <div class="alert error" role="alert">{{ error }}</div> }
 
@@ -136,6 +143,7 @@ import { AdminStore } from './admin-store.service';
     .muted{color:var(--muted);font-size:13px;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}.muted b.over{color:#a24b4b}
     .cap{width:96px;min-height:34px;border:1px solid #d9d2c8;border-radius:9px;padding:0 8px;font:inherit;font-size:16px;text-align:center;background:#fff;color:var(--ink);color-scheme:light}
     .hint{margin:10px 0 14px!important;font-size:12px!important;color:#8a8190!important}
+    .presets{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;margin:12px 0}
     .ticket-list{display:grid;gap:10px}
     .ticket{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,.7fr) 44px;gap:10px;align-items:end;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
     .cell{display:grid;gap:6px;font-size:12px;font-weight:700;color:#4a414d;min-width:0}
@@ -189,7 +197,7 @@ export class EventCreateComponent implements OnInit {
 
   ngOnInit(): void { this.store.loadOrganizers(); }
 
-  private ticketGroup(name: string, price: number, qty: number) {
+  private ticketGroup(name: string, price: number | null, qty: number) {
     return this.fb.nonNullable.group({
       name: [name, [Validators.required, Validators.minLength(2), Validators.maxLength(120)]],
       priceRupees: [price, [Validators.required, Validators.min(1), Validators.max(10000000)]],
@@ -200,6 +208,15 @@ export class EventCreateComponent implements OnInit {
     });
   }
 
+  readonly presets = ["VIP", "Premium", "Regular"];
+  addSection(label: string) {
+    const names = new Set(this.tickets.controls.map(c => String(c.value.name).trim().toLowerCase()));
+    let name = label;
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = label + " " + n;
+    const group = this.ticketGroup(name, null, 100);
+    group.controls.seatsPerRow.setValue(10);
+    this.tickets.push(group);
+  }
   addTicket(): void { this.tickets.push(this.ticketGroup('', 999, 100)); }
   removeTicket(i: number): void { if (this.tickets.length > 1) this.tickets.removeAt(i); }
 

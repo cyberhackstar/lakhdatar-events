@@ -140,9 +140,9 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
                 <label>Sale ends<input formControlName="saleEndsAt" type="datetime-local" /></label>
                 <label class="wide">Description<textarea formControlName="description" rows="2"></textarea></label>
               </div>
-              <small *ngIf="!group.get('id')?.value">Leave seats per row empty for general admission. For assigned seating, use a unique section name and 1–36 seats per row (up to 26 rows). The name and layout are fixed after saving.</small>
+              <small *ngIf="!group.get('id')?.value">Leave seats per row empty for general admission. For assigned seating, use a unique section name and 1–36 seats per row (up to 26 rows). New sections go at the back of an ordered layout. The name and layout are fixed after saving.</small>
               <div *ngIf="group.get('seatsPerRow')?.value" class="preview">
-                <b>Stage · {{ group.get('name')?.value }}</b>
+                <b><ng-container *ngIf="group.value.stagePosition">Zone {{ group.value.stagePosition }} · </ng-container>{{ group.get('name')?.value }}</b>
                 <ng-container *ngIf="layout(group.value.totalQuantity, group.value.seatsPerRow) as rows">
                   <p *ngIf="!rows.length" role="alert">Choose a valid row width and capacity.</p>
                   <div *ngFor="let row of rows; trackBy: rowIndex"><span *ngFor="let seat of row">{{ seat }}</span></div>
@@ -375,6 +375,7 @@ export class EventEditorComponent implements OnChanges, OnDestroy {
 
   private ticketGroup(t: AdminEventView['ticketTypes'][number]) {
     return this.fb.group({
+      stagePosition: [t.stagePosition],
       seatsPerRow: [t.seatsPerRow ?? null, [Validators.min(1), Validators.max(36)]],
       id: [t.id], name: [t.name, [Validators.required, Validators.minLength(2), Validators.maxLength(120)]],
       description: [t.description || '', Validators.maxLength(2000)], priceRupees: [Math.round(t.priceMinorUnits / 100), [Validators.required, Validators.min(1), Validators.max(10000000)]],
