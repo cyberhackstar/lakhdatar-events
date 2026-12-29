@@ -119,6 +119,17 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
 
         <div class="editor-section tickets">
           <div class="section-title"><span>07</span><div><h3>Ticket inventory</h3><p>Edit ticket tiers without changing historical orders.</p></div></div>
+          <section *ngIf="event.insights as stats" aria-label="Event performance" class="insights">
+            <div><span>Net receipts</span><strong>₹{{stats.netMinor / 100 | number:'1.0-2'}}</strong></div>
+            <div><span>Net · last 7 days</span><strong>₹{{stats.lastSevenDaysMinor / 100 | number:'1.0-2'}}</strong></div>
+            <div><span>Captured · {{stats.sales}} payments</span><strong>₹{{stats.capturedMinor / 100 | number:'1.0-2'}}</strong></div>
+            <div><span>Completed refunds</span><strong>₹{{stats.refundedMinor / 100 | number:'1.0-2'}}</strong></div>
+            <div><span>Issued · {{stats.issued}} of {{stats.allocated}}</span>
+              <strong>{{stats.allocated ? (stats.issued / stats.allocated | percent:'1.0-1') : '—'}}</strong>
+              <progress aria-label="Issued tickets" [value]="stats.issued" [max]="stats.allocated || 1"></progress>
+            </div>
+            <div><span>Confirmed waitlist alerts</span><strong>{{stats.waiting | number}}</strong></div>
+          </section>
           <div class="ticket-editor-list" formArrayName="ticketTypes">
             <article class="ticket-editor" *ngFor="let group of ticketForms.controls; let i = index" [formGroupName]="i">
               <div class="ticket-top">
@@ -194,6 +205,9 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
     <div class="editor-message error standalone" *ngIf="!event && !loading && error" role="alert">{{ error }} <a class="a-btn sm" routerLink="/admin/events">Back to events</a></div>
   `,
   styles: [ADMIN_UI_STYLES, `
+    .insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px;margin:16px 0}
+    .insights div{display:grid;align-content:start;gap:6px;background:#f7f2ed;border-radius:14px;padding:14px;color:#382335;font-size:12px}
+    .insights strong{font-size:20px;overflow-wrap:anywhere}.insights progress{width:100%;height:8px;accent-color:#81375c}
     .promotion{padding:18px;overflow-wrap:anywhere}.promotion fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;border:none;min-width:0;padding:0;align-items:end}.promotion label,.promotion input{display:block;min-width:0;width:100%}.promotion p{font-size:14px;line-height:1.6}
     .preview{overflow:auto;max-height:235px;background:#15111d;color:#f4d591;padding:12px;border-radius:12px;text-align:center}
     .preview div{display:flex;width:max-content;margin:4px auto;gap:4px}.preview span{width:32px;padding:6px 0;font-size:11px;border:1px solid #786440;border-radius:6px}

@@ -189,6 +189,8 @@ export interface EventOffer { code: string; percentOff: number; minimumMinor: nu
 export interface OfferQuote { code: string; percentOff: number; subtotalMinor: number; discountMinor: number; payableMinor: number; }
 export interface AdminEventView {
   offer?: EventOffer;
+  insights?: { capturedMinor: number; refundedMinor: number; netMinor: number; lastSevenDaysMinor: number;
+    sales: number; waiting: number; issued: number; allocated: number };
   offerSummary?: {confirmedOrders:number; bookedMinor:number; savedMinor:number};
   id: string; slug: string; name: string; shortDescription?: string; description?: string; category: string;
   startsAt: string; endsAt?: string; capacity?: number; timezone: string; currency: string;

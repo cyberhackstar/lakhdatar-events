@@ -62,6 +62,14 @@ export class ApiService {
 
   event(slug: string) { return this.http.get<EventView>(`${this.base}/public/events/${encodeURIComponent(slug)}`); }
 
+  joinAlert(ticketTypeId: string, email: string) {
+    return this.http.post<void>(`${this.base}/public/ticket-alerts`, {ticketTypeId,email});
+  }
+
+  manageAlert(token: string, confirm: boolean) {
+    return this.http.post<void>(`${this.base}/public/ticket-alerts/manage`, {token,confirm});
+  }
+
   setOffer(eventId: string, offer: EventOffer | null) {
     const url = `${this.base}/admin/events/${eventId}/offer`;
     return offer ? this.http.put<void>(url, offer) : this.http.delete<void>(url);

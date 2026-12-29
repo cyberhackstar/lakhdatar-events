@@ -7,6 +7,7 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', component: HomeComponent },
   { path: 'events', pathMatch: 'full', loadComponent: () => import('./features/events/events-browse.component').then(m => m.EventsBrowseComponent) },
   { path: 'events/:slug', loadComponent: () => import('./features/event-page/event-page.component').then(m => m.EventPageComponent) },
+  { path: 'ticket-alert', title: 'Ticket alert · neelaEvents', loadComponent: () => import('./features/event-page/manage-alert.component').then(m => m.ManageAlertComponent) },
   { path: 'checkout', loadComponent: () => import('./features/checkout/checkout.component').then(m => m.CheckoutComponent) },
   { path: 'payment/success', loadComponent: () => import('./features/payment-result/payment-result.component').then(m => m.PaymentResultComponent) },
   { path: 'ticket/:ticketId', loadComponent: () => import('./features/ticket/ticket.component').then(m => m.TicketComponent) },

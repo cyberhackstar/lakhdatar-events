@@ -34,6 +34,67 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         properties.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
     }
 
+    @Autowired private RateLimitService rateLimits;
+
+    @Test void alertsRequireConsentAndEnoughInventoryAndRetryFailedMail() {
+        var outbox = new java.util.ArrayList<TicketAlertService.Delivery>();
+        var mail = new TicketAlertMailer(null) {
+            boolean fail = true;
+            @Override boolean enabled() { return true; }
+            @Override void send(TicketAlertService.Delivery item) {
+                if (item.confirmed() && fail) {
+                    fail = false;
+                    throw new org.springframework.mail.MailSendException("test");
+                }
+                outbox.add(item);
+            }
+        };
+        var alerts = new TicketAlertService(jdbc,rateLimits,mail);
+        var e = event(organizer("alerts"),"show",Enums.EventStatus.PUBLISHED,2,"Jaipur","Music");
+        var t = type(e,"Balcony",10000,10);
+        t.setMinPerOrder(2);
+        t.setReservedQuantity(10);
+        types.saveAndFlush(t);
+        String client = UUID.randomUUID().toString();
+        alerts.join(t.getPublicId(),"Test@example.org",client);
+        alerts.join(t.getPublicId(),"test@example.org",client);
+        alerts.join(t.getPublicId(),"cancel@example.org",client);
+        alerts.join(t.getPublicId(),"expire@example.org",client);
+        alerts.processBatch();
+        alerts.processBatch();
+        assertEquals(3,outbox.size());
+        assertTrue(outbox.stream().noneMatch(TicketAlertService.Delivery::confirmed));
+        for (var message:outbox) {
+            if (message.email().startsWith("expire")) {
+                jdbc.update("update ticket_alerts set created_at=now()-interval '25 hours' where token=?",message.token());
+                assertThrows(ApiException.class, () -> alerts.manage(message.token(),true));
+            } else {
+                alerts.manage(message.token(),true);
+                if (message.email().startsWith("cancel")) alerts.manage(message.token(),false);
+            }
+        }
+        jdbc.update("update ticket_types set reserved_quantity=9 where id=?",t.getId());
+        alerts.processBatch();
+        assertEquals(3,outbox.size());
+        jdbc.update("update ticket_types set reserved_quantity=8,status='PAUSED' where id=?",t.getId());
+        alerts.processBatch();
+        assertTrue(mail.fail);
+        jdbc.update("update ticket_types set status='ACTIVE' where id=?",t.getId());
+        assertThrows(ApiException.class, () -> alerts.join(t.getPublicId(),"new@example.org",client));
+        alerts.processBatch();
+        assertFalse(mail.fail);
+        alerts.processBatch();
+        assertEquals(3,outbox.size());
+        jdbc.update("update ticket_alerts set next_attempt=now() where ticket_type_id=?",t.getId());
+        alerts.processBatch();
+        alerts.processBatch();
+        assertEquals(4,outbox.size());
+        assertTrue(outbox.getLast().confirmed());
+        assertEquals("test@example.org",outbox.getLast().email());
+        assertEquals(0,jdbc.queryForObject("select count(*) from ticket_alerts where ticket_type_id=?",Integer.class,t.getId()));
+        alerts.stop();
+    }
+
     @Autowired private PublicEventService publicEvents;
     @Autowired private EventManagementService management;
     @Autowired private OrganizerRepository organizers;
@@ -137,7 +198,9 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         var captured = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
                 response.providerOrderId(), 16006L, "INR", "captured", null, 0, null, true);
         assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),captured).status());
-        assertEquals(new EventOffer.Summary(1,16006,4000),management.getForAdmin(e.getPublicId(),actor,"ADMIN").offerSummary());
+        var report = management.getForAdmin(e.getPublicId(),actor,"ADMIN");
+        assertEquals(new EventOffer.Summary(1,16006,4000),report.offerSummary());
+        assertEquals(new EventManagementService.EventInsights(16006,0,16006,16006,1,0,2,12),report.insights());
     }
 
     @Test void simultaneousSeatCheckoutExpiryAndFulfilment() throws Exception {

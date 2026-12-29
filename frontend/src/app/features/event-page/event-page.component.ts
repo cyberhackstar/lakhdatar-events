@@ -1,3 +1,4 @@
+import { TicketAlertComponent } from '../../shared/ticket-alert.component';
 import { SeatMapComponent } from '../../shared/seat-map.component';
 import { SavedEvents } from '../../shared/saved-events';
 import { calendarFile } from './calendar';
@@ -17,7 +18,7 @@ import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'lk-event-page', standalone: true,
-  imports: [SeatMapComponent, RouterLink, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
+  imports: [TicketAlertComponent, SeatMapComponent, RouterLink, SiteHeaderComponent, SiteFooterComponent, StatePanelComponent],
   template: `
     <lk-site-header />
     @if (event(); as e) {
@@ -144,7 +145,7 @@ import { environment } from '../../../environments/environment';
               }
               <div class="types">
                 @for (t of e.ticketTypes; track t.id) {
-                  <div class="type" tabindex="-1" [id]="'section-' + t.id" [class.off]="!canSelect(t) || !bookable(e)">
+                  <div class="type" tabindex="-1" [id]="'section-' + t.id" [class.off]="!canJoin(e,t) && (!canSelect(t) || !bookable(e))">
                     <div class="type-top">
                       <div><h3>{{ t.name }}</h3>@if (t.description) { <p>{{ t.description }}</p> }</div>
                       <div class="tp">{{ money(t.priceMinorUnits, t.currency) }}</div>
@@ -161,6 +162,9 @@ import { environment } from '../../../environments/environment';
                     </div>
                     @if (t.seatsPerRow && canSelect(t) && bookable(e)) {
                       <lk-seat-map [tier]="t" [selected]="seats().get(t.id) || []" (selection)="chooseSeats(t, $event)" />
+                    }
+                    @if (canJoin(e,t)) {
+                      <lk-ticket-alert [type]="t.id" [name]="t.name" />
                     }
                     @if (canSelect(t) && t.minPerOrder > 1) { <small>Minimum {{ t.minPerOrder }} per order</small> }
                     @if (ticketWindowLabel(t); as w) { <small>{{ w }}</small> }
@@ -389,12 +393,19 @@ export class EventPageComponent implements OnInit {
 
   // ---------- ticket selection (unchanged behaviour; server re-validates everything at checkout) ----------
   ticketState(t: TicketTypeView): 'ON_SALE' | 'COMING_SOON' | 'CLOSED' | 'SOLD_OUT' | 'PAUSED' {
-    if (t.availableQuantity <= 0) return 'SOLD_OUT';
+
     if (t.status !== 'ACTIVE') return t.status === 'PAUSED' ? 'PAUSED' : 'CLOSED';
     const now = this.nowMs();
     if (t.saleStartsAt && new Date(t.saleStartsAt).getTime() > now) return 'COMING_SOON';
     if (t.saleEndsAt && new Date(t.saleEndsAt).getTime() <= now) return 'CLOSED';
+    if (t.availableQuantity < t.minPerOrder) return 'SOLD_OUT';
     return 'ON_SALE';
+  }
+  canJoin(e: EventView, t: TicketTypeView): boolean {
+    const now = this.nowMs();
+    return ['SOLD_OUT','AVAILABLE','SELLING_FAST'].includes(e.salesState || '') &&
+      this.ticketState(t) === 'SOLD_OUT' && (!e.bookingStartsAt || Date.parse(e.bookingStartsAt) <= now) &&
+      (!e.bookingEndsAt || Date.parse(e.bookingEndsAt) > now) && Date.parse(e.endsAt || e.startsAt) > now;
   }
   canSelect(t: TicketTypeView): boolean { return this.ticketState(t) === 'ON_SALE' && t.availableQuantity >= t.minPerOrder; }
   ticketStateLabel(t: TicketTypeView): string {
