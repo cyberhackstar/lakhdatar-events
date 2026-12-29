@@ -1,4 +1,6 @@
-import { afterNextRender, Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api/api.service';
 
@@ -37,9 +39,17 @@ export class ManageAlertComponent {
   confirmed = false;
   cancelled = false;
   message = '';
+  private pending?: Subscription;
+
   constructor() {
-    afterNextRender(() => {
-      const fragment = this.route.snapshot.fragment ?? '';
+    inject(DestroyRef).onDestroy(() => this.pending?.unsubscribe());
+    this.route.fragment.pipe(takeUntilDestroyed()).subscribe(value => {
+      this.pending?.unsubscribe();
+      this.busy = this.confirmed = this.cancelled = false;
+      this.message = '';
+      this.token.set('');
+      const fragment = value ?? '';
+      if (fragment) history.replaceState(history.state,'',location.pathname);
       if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(fragment)) this.token.set(fragment);
       else this.message = 'Open the full link in your confirmation email.';
     });
@@ -48,7 +58,7 @@ export class ManageAlertComponent {
   manage(confirm: boolean) {
     if (this.busy || !this.token()) return;
     this.busy = true;
-    this.api.manageAlert(this.token(),confirm).subscribe({
+    this.pending = this.api.manageAlert(this.token(),confirm).subscribe({
       next: () => {
         this.busy = false;
         this.confirmed = confirm;

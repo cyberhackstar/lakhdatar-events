@@ -1,4 +1,6 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
+import { Component, DestroyRef, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api/api.service';
 
@@ -6,6 +8,7 @@ import { ApiService } from '../../core/api/api.service';
   standalone: true,
   imports: [RouterLink],
   template: `
+    @for (link of [token]; track link) {
     <main>
       <a routerLink="/">neelaEvents</a>
       @if (!token) {
@@ -33,6 +36,7 @@ import { ApiService } from '../../core/api/api.service';
       }
       <p role="status">{{notice}}</p>
     </main>
+    }
   `,
   styles: [`
     main{max-width:510px;margin:10vh auto;padding:26px;border-radius:20px;background:#201722;color:#f7f0ec;line-height:1.5}
@@ -41,7 +45,7 @@ import { ApiService } from '../../core/api/api.service';
     input{background:white;color:#251c20}
   `]
 })
-export class TransferComponent implements OnInit {
+export class TransferComponent {
   private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -52,18 +56,25 @@ export class TransferComponent implements OnInit {
   invited = false;
   notice = '';
 
-  ngOnInit() {
-    const match = /^(buyer|guest)=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(this.route.snapshot.fragment || '');
-    if (!match) return;
-    this.buyer = match[1] === 'buyer';
-    this.token = match[2];
-    history.replaceState(history.state,'',location.pathname);
+  private pending?: Subscription;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.pending?.unsubscribe());
+    this.route.fragment.pipe(takeUntilDestroyed()).subscribe(fragment => {
+      this.pending?.unsubscribe();
+      this.busy = this.invited = this.done = false;
+      this.notice = '';
+      const match = /^(buyer|guest)=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(fragment ?? '');
+      this.buyer = match?.[1].toLowerCase() === 'buyer';
+      this.token = match?.[2] ?? '';
+      if (fragment) history.replaceState(history.state,'',location.pathname);
+    });
   }
 
   invite(email: string) {
     if (this.busy || this.invited) return;
     this.busy = true;
-    this.api.inviteRecipient(this.token,email.trim()).subscribe({
+    this.pending = this.api.inviteRecipient(this.token,email.trim()).subscribe({
       next: () => {
         this.busy = false;
         this.invited = true;
@@ -76,7 +87,7 @@ export class TransferComponent implements OnInit {
   cancel() {
     if (this.busy) return;
     this.busy = true;
-    this.api.cancelTransfer(this.token).subscribe({
+    this.pending = this.api.cancelTransfer(this.token).subscribe({
       next: () => { this.busy = false; this.done = true; this.notice = 'Transfer cancelled. Your original ticket still works.'; },
       error: err => this.fail(err)
     });
@@ -86,7 +97,7 @@ export class TransferComponent implements OnInit {
     if (this.busy) return;
     if (!name.trim()) { this.notice = 'Enter your name.'; return; }
     this.busy = true;
-    this.api.acceptTransfer(this.token,name.trim()).subscribe({
+    this.pending = this.api.acceptTransfer(this.token,name.trim()).subscribe({
       next: pass => this.router.navigate(['/ticket',pass.ticketId],{fragment:'access='+pass.accessToken,replaceUrl:true}),
       error: err => this.fail(err)
     });
