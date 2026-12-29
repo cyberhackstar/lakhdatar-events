@@ -7,7 +7,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ApiService } from './api.service';
 import { API_BASE_URL } from './api.tokens';
 
-describe('ApiService optional query parameters', () => {
+describe('ApiService request contracts', () => {
   let api: ApiService;
   let http: HttpTestingController;
 
@@ -25,6 +25,28 @@ describe('ApiService optional query parameters', () => {
   });
 
   afterEach(() => http.verify());
+
+  it('quotes a code without sending customer details or putting the code in the URL', () => {
+    const items = [{ticketTypeId:'front', quantity:1, seats:['B4']}];
+    api.quoteOffer('event','EARLY20',items).subscribe();
+    const request = http.expectOne('/api/v1/public/checkout/offer');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({eventId:'event', code:'EARLY20', items});
+    request.flush({code:'EARLY20', percentOff:20, subtotalMinor:10000, discountMinor:2000, payableMinor:8000});
+  });
+
+  it('saves and disables offers for the selected event only', () => {
+    const offer = {code:'EARLY20', percentOff:20, minimumMinor:10000, expiresAt:'2030-01-01T00:00:00Z'};
+    api.setOffer('event',offer).subscribe();
+    const save = http.expectOne('/api/v1/admin/events/event/offer');
+    expect(save.request.method).toBe('PUT');
+    expect(save.request.body).toEqual(offer);
+    save.flush(null);
+    api.setOffer('event',null).subscribe();
+    const remove = http.expectOne('/api/v1/admin/events/event/offer');
+    expect(remove.request.method).toBe('DELETE');
+    remove.flush(null);
+  });
 
   it('omits undefined admin event filters instead of sending the literal string undefined', () => {
     api.adminEventsCursor({ q: undefined, status: undefined, cursor: undefined, size: 50 }).subscribe();

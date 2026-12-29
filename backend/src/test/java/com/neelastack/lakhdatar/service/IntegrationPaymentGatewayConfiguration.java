@@ -21,21 +21,23 @@ public class IntegrationPaymentGatewayConfiguration {
     @Order(-1000)
     PaymentGatewayProvider integrationRazorpayGateway() {
         return new PaymentGatewayProvider() {
+            private final java.util.Map<String,ProviderOrder> created = new java.util.concurrent.ConcurrentHashMap<>();
             @Override public Enums.PaymentProvider provider() { return Enums.PaymentProvider.RAZORPAY; }
             @Override public boolean isConfigured() { return true; }
 
             @Override
             public ProviderOrder createOrder(long amount, String currency, String receipt,
                                              String customerName, String customerEmail, String customerPhone) {
-                return new ProviderOrder("test-order-" + receipt, "test-key", null, amount, currency, receipt, "created");
+                return created.computeIfAbsent("test-order-" + receipt, id ->
+                        new ProviderOrder(id, "test-key", null, amount, currency, receipt, "created"));
             }
 
             @Override public ProviderOrder fetchOrder(String orderId) {
-                return new ProviderOrder(orderId, "test-key", null, 0, "INR", orderId, "created");
+                return Optional.ofNullable(created.get(orderId)).orElseThrow();
             }
 
             @Override public Optional<ProviderOrder> findOrderByReceipt(String receipt) {
-                return Optional.empty();
+                return Optional.ofNullable(created.get("test-order-" + receipt));
             }
 
             @Override public List<ProviderPayment> fetchPaymentsForOrder(String orderId) {
