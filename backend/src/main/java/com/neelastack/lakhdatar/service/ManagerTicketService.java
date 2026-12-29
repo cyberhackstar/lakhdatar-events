@@ -81,16 +81,17 @@ public class ManagerTicketService {
         if (!eventAccess.canManageEvent(event.getId(), actor.userId(), actor.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "You are not assigned to this event");
         }
+        // Match paid checkout's lock order. Never read a stale entity before taking the lock.
+        var identity = ticketTypes.findIdentityByPublicId(r.ticketTypeId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TICKET_TYPE_NOT_FOUND", "Ticket type not found"));
+        if (!Objects.equals(identity.getEventId(), event.getId()))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TICKET_TYPE", "Ticket type does not belong to this event");
+        TicketType type = ticketTypes.findByIdForUpdate(identity.getId()).orElseThrow();
         event = events.findByIdForUpdate(event.getId()).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "Event not found"));
         if (event.getStatus() == Enums.EventStatus.CANCELLED || event.getStatus() == Enums.EventStatus.COMPLETED || event.getStatus() == Enums.EventStatus.ARCHIVED) {
             throw new ApiException(HttpStatus.CONFLICT, "EVENT_NOT_OPEN", "Complimentary tickets cannot be issued for this event state");
         }
 
-        TicketType type = ticketTypes.findByPublicId(r.ticketTypeId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TICKET_TYPE_NOT_FOUND", "Ticket type not found"));
-        if (!Objects.equals(type.getEventId(), event.getId())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TICKET_TYPE", "Ticket type does not belong to this event");
-        }
         if (type.getStatus() == Enums.TicketTypeStatus.CLOSED || type.getTotalQuantity() <= type.getSoldQuantity() + type.getReservedQuantity()) {
             throw new ApiException(HttpStatus.CONFLICT, "SOLD_OUT", "No complimentary tickets remain for this ticket type");
         }
@@ -120,6 +121,12 @@ public class ManagerTicketService {
         TicketReservation reservation = new TicketReservation();
         reservation.setOrderId(o.getId());
         reservation.setTicketTypeId(type.getId());
+        List<String> seats = List.of();
+        if (type.getSeatsPerRow() != null) {
+            var occupied = reservations.occupiedSeats(type.getId());
+            seats = SeatPlan.labels(type).stream().filter(label -> !occupied.contains(label)).limit(r.quantity()).toList();
+            reservation.setSeatLabels(SeatPlan.select(type, r.quantity(), seats, occupied));
+        }
         reservation.setQuantity(r.quantity());
         reservation.setStatus(Enums.ReservationStatus.HELD);
         reservation.setExpiresAt(Instant.now().plusSeconds(60));
@@ -130,6 +137,7 @@ public class ManagerTicketService {
 
         for (int i = 0; i < r.quantity(); i++) {
             Ticket t = new Ticket();
+            if (!seats.isEmpty()) t.setSeatLabel(seats.get(i));
             t.setOrderId(o.getId());
             t.setOrderItemId(oi.getId());
             t.setEventId(event.getId());
@@ -153,6 +161,8 @@ public class ManagerTicketService {
         Event e = events.findById(o.getEventId()).orElseThrow();
         List<Ticket> ticketList = tickets.findByOrderIdOrderByTicketNumberAsc(o.getId());
         String ticketType = ticketList.isEmpty() ? "" : ticketTypes.findById(ticketList.get(0).getTicketTypeId()).map(TicketType::getName).orElse("");
+        if (!ticketList.isEmpty() && ticketList.getFirst().getSeatLabel() != null)
+            ticketType += " - " + String.join(", ", ticketList.stream().map(Ticket::getSeatLabel).toList());
         String issuer = o.getUserId() == null ? "Event Manager" : users.findById(o.getUserId()).map(User::getFullName).orElse("Event Manager");
         List<TicketRef> refs = ticketList.stream().map(t -> new TicketRef(t.getPublicId(), t.getTicketNumber(), accessTokens.issue(t.getPublicId()))).toList();
         return new IssueResponse(o.getPublicId().toString(), o.getOrderNumber(), e.getName(), ticketType,

@@ -1,6 +1,10 @@
 package com.neelastack.lakhdatar.repository;
 import com.neelastack.lakhdatar.domain.TicketReservation; import com.neelastack.lakhdatar.domain.Enums; import org.springframework.data.jpa.repository.*; import java.time.Instant; import java.util.*; import org.springframework.data.domain.Pageable;
 public interface TicketReservationRepository extends JpaRepository<TicketReservation,Long>{ @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE) @org.springframework.data.jpa.repository.Query("select r from TicketReservation r where r.id=:id") Optional<TicketReservation> findByIdForUpdate(Long id); @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE) @org.springframework.data.jpa.repository.Query("select r from TicketReservation r where r.orderId=:orderId order by r.id asc") List<TicketReservation> findByOrderIdForUpdate(Long orderId); List<TicketReservation> findByOrderIdOrderByIdAsc(Long orderId); List<TicketReservation> findByStatusAndExpiresAtBeforeOrderByExpiresAtAsc(Enums.ReservationStatus status,Instant cutoff,Pageable pageable); 
+ @Query(value = "select unnest(string_to_array(seat_labels, ',')) from ticket_reservations " +
+        "where ticket_type_id=:typeId and seat_labels is not null and status in ('HELD','CONFIRMED')", nativeQuery=true)
+ Set<String> occupiedSeats(@org.springframework.data.repository.query.Param("typeId") Long typeId);
+
  @org.springframework.data.jpa.repository.Modifying(clearAutomatically=true, flushAutomatically=true)
  @org.springframework.data.jpa.repository.Query(value="""
      WITH released AS (

@@ -8,6 +8,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +23,16 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("integration")
 @Import(IntegrationPaymentGatewayConfiguration.class)
 class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
+
+    // Payment provisioning requires a distributed lock after the database hold commits.
+    @Container
+    static final GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void checkoutRedis(DynamicPropertyRegistry properties) {
+        properties.add("spring.data.redis.host", redis::getHost);
+        properties.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
+    }
 
     @Autowired private PublicEventService publicEvents;
     @Autowired private EventManagementService management;
@@ -72,6 +87,68 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(List.of(second.getSlug(), first.getSlug()),
                 publicEvents.trending(city).stream().map(PublicEventService.EventCard::slug).toList());
         assertTrue(publicEvents.trending("Other-" + city).isEmpty());
+    }
+
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired private OrderService checkout;
+    @Autowired private TicketReservationRepository holds;
+    @Autowired private PaymentRepository payments;
+
+    private OrderService.CheckoutRequest seatRequest(Event e, TicketType t, String key, String seat) {
+        return new OrderService.CheckoutRequest(e.getPublicId(), "Seat Test", key + "@example.org",
+                "9876543210", key, List.of(new OrderService.CheckoutItem(t.getPublicId(), 1, List.of(seat))), key);
+    }
+
+    @Test void simultaneousSeatCheckoutExpiryAndFulfilment() throws Exception {
+        var e = event(organizer("seated"), "seated", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
+        var t = type(e, "Front", 10000L, 12);
+        t.setSeatsPerRow(4);
+        types.saveAndFlush(t);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var keys = List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        String winner = null;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var futures = keys.stream().map(key -> pool.submit(() -> {
+                start.await();
+                try {
+                    checkout.checkout(seatRequest(e, t, key, "B2"));
+                    return key;
+                } catch (ApiException ex) {
+                    assertEquals("SEAT_TAKEN", ex.code());
+                    return "";
+                }
+            })).toList();
+            start.countDown();
+            for (var future : futures) {
+                var result = future.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                if (!result.isEmpty()) { assertNull(winner); winner = result; }
+            }
+        }
+        assertNotNull(winner);
+        assertEquals(java.util.Set.of("B2"), publicEvents.occupiedSeats(t.getPublicId()));
+        assertEquals(1, types.findById(t.getId()).orElseThrow().getReservedQuantity());
+        var changed = seatRequest(e, t, winner, "B3");
+        assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ApiException.class, () -> checkout.checkout(changed)).code());
+        var old = orders.findByIdempotencyKey(winner).orElseThrow();
+        var hold = holds.findByOrderIdOrderByIdAsc(old.getId()).getFirst();
+        // Move both timestamps together to simulate elapsed time without violating the expiry invariant.
+        assertEquals(1, jdbc.update("update ticket_reservations set created_at = now() - interval '21 minutes', " +
+                "expires_at = now() - interval '1 minute' where id = ?", hold.getId()));
+        reservations.expireReservationAndOrder(hold.getId());
+        assertTrue(publicEvents.occupiedSeats(t.getPublicId()).isEmpty());
+        var fresh = checkout.checkout(seatRequest(e, t, UUID.randomUUID().toString(), "B2"));
+        var previous = payments.findByOrderId(old.getId()).orElseThrow();
+        var late = new PaymentGatewayProvider.ProviderPayment("late-" + UUID.randomUUID(),
+                previous.getProviderOrderId(), 10000L, "INR", "captured", null, 0, null, true);
+        assertEquals("REFUND_PENDING", checkout.reconcileCapturedPayment(previous.getId(), late).status());
+        assertTrue(tickets.findByOrderIdOrderByTicketNumberAsc(old.getId()).isEmpty());
+        assertEquals(java.util.Set.of("B2"), publicEvents.occupiedSeats(t.getPublicId()));
+        var payment = payments.findByProviderOrderId(fresh.providerOrderId()).orElseThrow();
+        var captured = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
+                fresh.providerOrderId(), 10000L, "INR", "captured", null, 0, null, true);
+        assertEquals("FULFILLED", checkout.reconcileCapturedPayment(payment.getId(), captured).status());
+        assertEquals("B2", tickets.findByOrderIdOrderByTicketNumberAsc(payment.getOrderId()).getFirst().getSeatLabel());
+        assertEquals(java.util.Set.of("B2"), publicEvents.occupiedSeats(t.getPublicId()));
     }
 
     private Organizer organizer(String prefix) {

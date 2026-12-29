@@ -2,6 +2,7 @@ package com.neelastack.lakhdatar.domain;
 import jakarta.persistence.*; import lombok.Getter; import lombok.Setter; import java.time.Instant; import java.util.UUID;
 @Entity @Table(name="tickets") @Getter @Setter
 public class Ticket {
+ @Column(name="seat_label",length=3) private String seatLabel;
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(name="public_id",nullable=false,unique=true,updatable=false) private UUID publicId=UUID.randomUUID();
  @Column(name="ticket_number",nullable=false,unique=true,length=40) private String ticketNumber;

@@ -1,3 +1,4 @@
+import { seatRows } from '../../shared/seat-map.component';
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, Input, OnChanges, OnDestroy, SimpleChanges, ViewChild, inject } from '@angular/core';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -127,14 +128,25 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
                 </select>
               </div>
               <div class="grid ticket-grid">
-                <label>Name<input formControlName="name" /></label>
+                <label>Name<input formControlName="name" [readonly]="!!group.get('id')?.value && !!group.get('seatsPerRow')?.value" /></label>
                 <label>Price (₹)<input formControlName="priceRupees" type="number" min="1" step="1" inputmode="numeric" /></label>
-                <label>Total inventory<input formControlName="totalQuantity" type="number" min="1" /></label>
+                <label>Total inventory<input formControlName="totalQuantity" type="number" min="1" [readonly]="!!group.get('id')?.value && !!group.get('seatsPerRow')?.value" /></label>
+                <label *ngIf="!group.get('id')?.value || group.get('seatsPerRow')?.value">Seats per row
+                  <input formControlName="seatsPerRow" type="number" min="1" max="36" step="1" placeholder="General admission" [readonly]="!!group.get('id')?.value" />
+                </label>
                 <label>Min / order<input formControlName="minPerOrder" type="number" min="1" max="20" /></label>
                 <label>Max / order<input formControlName="maxPerOrder" type="number" min="1" max="20" /></label>
                 <label>Sale starts<input formControlName="saleStartsAt" type="datetime-local" /></label>
                 <label>Sale ends<input formControlName="saleEndsAt" type="datetime-local" /></label>
                 <label class="wide">Description<textarea formControlName="description" rows="2"></textarea></label>
+              </div>
+              <small *ngIf="!group.get('id')?.value">Leave seats per row empty for general admission. For assigned seating, use a unique section name and 1–36 seats per row (up to 26 rows). The name and layout are fixed after saving.</small>
+              <div *ngIf="group.get('seatsPerRow')?.value" class="preview">
+                <b>Stage · {{ group.get('name')?.value }}</b>
+                <ng-container *ngIf="layout(group.value.totalQuantity, group.value.seatsPerRow) as rows">
+                  <p *ngIf="!rows.length" role="alert">Choose a valid row width and capacity.</p>
+                  <div *ngFor="let row of rows; trackBy: rowIndex"><span *ngFor="let seat of row">{{ seat }}</span></div>
+                </ng-container>
               </div>
               <div class="ticket-stats">
                 <span>Sold <b>{{group.get('soldQuantity')?.value || 0}}</b></span>
@@ -167,6 +179,9 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
     <div class="editor-message error standalone" *ngIf="!event && !loading && error" role="alert">{{ error }} <a class="a-btn sm" routerLink="/admin/events">Back to events</a></div>
   `,
   styles: [ADMIN_UI_STYLES, `
+    .preview{overflow:auto;max-height:235px;background:#15111d;color:#f4d591;padding:12px;border-radius:12px;text-align:center}
+    .preview div{display:flex;width:max-content;margin:4px auto;gap:4px}.preview span{width:32px;padding:6px 0;font-size:11px;border:1px solid #786440;border-radius:6px}
+    .ticket-editor{min-width:0}
     .team-panel{display:block;margin-top:16px}
     .back{display:inline-block;margin-bottom:18px;color:#6b6270;text-decoration:none;font-size:13px}.back:hover{color:var(--ink)}
     .editor{background:#fff;border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 18px 55px rgba(33,24,31,.06)}
@@ -355,8 +370,12 @@ export class EventEditorComponent implements OnChanges, OnDestroy {
     for (const t of e.ticketTypes) this.ticketForms.push(this.ticketGroup(t));
   }
 
+  readonly layout = seatRows;
+  rowIndex(index: number) { return index; }
+
   private ticketGroup(t: AdminEventView['ticketTypes'][number]) {
     return this.fb.group({
+      seatsPerRow: [t.seatsPerRow ?? null, [Validators.min(1), Validators.max(36)]],
       id: [t.id], name: [t.name, [Validators.required, Validators.minLength(2), Validators.maxLength(120)]],
       description: [t.description || '', Validators.maxLength(2000)], priceRupees: [Math.round(t.priceMinorUnits / 100), [Validators.required, Validators.min(1), Validators.max(10000000)]],
       totalQuantity: [t.totalQuantity, [Validators.required, Validators.min(1), Validators.max(1000000)]], minPerOrder: [t.minPerOrder, [Validators.required, Validators.min(1), Validators.max(20)]],
@@ -450,8 +469,12 @@ export class EventEditorComponent implements OnChanges, OnDestroy {
     const saleStartsAt = this.optionalIso(v.saleStartsAt, timezone);
     const saleEndsAt = this.optionalIso(v.saleEndsAt, timezone);
     if (saleStartsAt && saleEndsAt && new Date(saleEndsAt).getTime() <= new Date(saleStartsAt).getTime()) { this.error='Ticket sale end must be after sale start.'; return; }
+    if (v.seatsPerRow != null && !seatRows(v.totalQuantity, v.seatsPerRow).length) {
+      this.error = 'Use whole numbers and no more than 26 rows of 36 seats.'; return;
+    }
     const existingId = String(v.id || '');
     const body: Record<string, unknown> = {
+      ...(!existingId && v.seatsPerRow ? {seatsPerRow: v.seatsPerRow} : {}),
       name: String(v.name || '').trim(), description: v.description || '', priceMinorUnits: Math.round(Number(v.priceRupees) * 100), totalQuantity: Number(v.totalQuantity),
       minPerOrder:Number(v.minPerOrder), maxPerOrder:Number(v.maxPerOrder), saleStartsAt, saleEndsAt, clearSaleStartsAt: !v.saleStartsAt, clearSaleEndsAt: !v.saleEndsAt, status:v.status
     };

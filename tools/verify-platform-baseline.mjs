@@ -108,7 +108,7 @@ if (!ci.includes("npm run verify:dependencies"))
   problems.push("frontend dependency lock verification missing from CI");
 if (
   !pom.includes(
-    "<artifactId>spring-boot-starter-parent</artifactId>\n    <version>4.0.8</version>",
+    "<artifactId>spring-boot-starter-parent</artifactId>\n    <version>4.0.10</version>",
   )
 )
   problems.push("Spring Boot baseline mismatch");

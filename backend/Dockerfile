@@ -1,10 +1,9 @@
 # Multi-stage build. Maven/Temurin images are multi-architecture and support linux/arm64.
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 COPY pom.xml .
-RUN mvn -B -ntp dependency:go-offline
 COPY src ./src
-RUN mvn -B -ntp clean package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp clean package -Dmaven.test.skip=true
 
 FROM eclipse-temurin:21-jre-alpine
 RUN apk upgrade --no-cache \

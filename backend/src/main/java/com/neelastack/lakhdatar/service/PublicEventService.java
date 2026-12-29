@@ -52,7 +52,7 @@ public class PublicEventService {
 
     public record TicketTypeView(UUID id, String name, String description, long priceMinorUnits, String currency,
                                  int availableQuantity, int minPerOrder, int maxPerOrder, String status,
-                                 Instant saleStartsAt, Instant saleEndsAt) {}
+                                 Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer seatCount) {}
 
     public record OrganizerView(String slug, String name, String logoUrl, String description, String website,
                                 String contactEmail, String contactPhone, String address, String supportHours,
@@ -165,6 +165,16 @@ public class PublicEventService {
 
     // ------------------------------------------------------------------ detail
 
+    private final com.neelastack.lakhdatar.repository.TicketReservationRepository seatReservations;
+
+    public Set<String> occupiedSeats(UUID ticketTypeId) {
+        TicketType type = ticketTypes.findByPublicId(ticketTypeId)
+                .filter(t -> t.getSeatsPerRow() != null)
+                .filter(t -> events.findById(t.getEventId()).filter(e -> e.getStatus() == Enums.EventStatus.PUBLISHED).isPresent())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SECTION_NOT_FOUND", "Section unavailable"));
+        return seatReservations.occupiedSeats(type.getId());
+    }
+
     public EventView getBySlug(String slug) {
         Event e = events.findBySlug(slug == null ? "" : slug.toLowerCase(java.util.Locale.ROOT))
                 .filter(x -> DETAIL_VISIBLE.contains(x.getStatus()))
@@ -174,7 +184,8 @@ public class PublicEventService {
         List<TicketType> types = ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(e.getId());
         List<TicketTypeView> t = types.stream().map(x -> new TicketTypeView(x.getPublicId(), x.getName(), x.getDescription(),
                 x.getPriceMinorUnits(), x.getCurrency(), Math.max(0, x.availableQuantity()), x.getMinPerOrder(),
-                x.getMaxPerOrder(), x.getStatus().name(), x.getSaleStartsAt(), x.getSaleEndsAt())).toList();
+                x.getMaxPerOrder(), x.getStatus().name(), x.getSaleStartsAt(), x.getSaleEndsAt(), x.getSeatsPerRow(),
+                x.getSeatsPerRow() == null ? null : x.getTotalQuantity())).toList();
 
         long available = 0, total = 0, onSaleAvailable = 0; Long minPrice = null; boolean hasOnSale = false;
         Instant now = Instant.now();
