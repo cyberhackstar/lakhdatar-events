@@ -9,12 +9,13 @@ import { AdminEventView, PublishReadiness } from '../../core/api/api.models';
 import { DEFAULT_TZ, TIMEZONES, toIsoInZone, toLocalInput } from '../../core/datetime';
 import { ADMIN_UI_STYLES } from './admin.styles';
 import { AdminStore } from './admin-store.service';
+import { ArtistPanelComponent } from './artist-panel.component';
 import { EventTeamPanelComponent } from './event-team-panel.component';
 
 @Component({
   selector: 'lk-event-editor',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink, EventTeamPanelComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, ArtistPanelComponent, EventTeamPanelComponent],
   template: `
     <a class="back" routerLink="/admin/events">← All events</a>
     <section class="editor" id="event-editor" *ngIf="event">
@@ -206,6 +207,7 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
       </form>
     </section>
 
+    <lk-artist-panel *ngIf="event" [eventId]="event.id" [locked]="eventEditsLocked" />
     <lk-event-team-panel class="team-panel" *ngIf="event && event.organizerSlug" [eventId]="event.id" [organizerSlug]="event.organizerSlug" />
 
     <div class="editor-loading" *ngIf="loading && !event">Loading event editor…</div>

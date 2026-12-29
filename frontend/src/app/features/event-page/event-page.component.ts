@@ -73,6 +73,22 @@ import { environment } from '../../../environments/environment';
               </section>
             }
 
+            @if (e.artists?.length) {
+              <section aria-labelledby="artists">
+                <h2 class="display" id="artists">Artist lineup</h2>
+                <div class="lineup">
+                  @for (artist of e.artists; track artist.id) {
+                    <a [routerLink]="['/artists',artist.id]">
+                      @if (photo(artist.photoUrl); as src) {
+                        <img [src]="src" referrerpolicy="no-referrer" alt="" width="64" height="64" loading="lazy" />
+                      } @else { <span aria-hidden="true">{{artist.name.charAt(0)}}</span> }
+                      <div><strong>{{artist.name}}</strong><br>{{artist.genre}}</div>
+                    </a>
+                  }
+                </div>
+              </section>
+            }
+
             @if (gallery(e).length) {
               <section aria-labelledby="gal">
                 <div class="eyebrow">Gallery</div><h2 id="gal" class="display">Moments</h2>
@@ -100,7 +116,7 @@ import { environment } from '../../../environments/environment';
               @if (e.terms) { <details><summary>Terms &amp; conditions</summary>@for (para of paragraphs(e.terms); track $index) { <p>{{ para }}</p> }</details> }
               <details open><summary>Cancellation &amp; refund policy</summary>
                 @if (e.refundPolicy) { @for (para of paragraphs(e.refundPolicy); track $index) { <p>{{ para }}</p> } }
-                @else { <p>Tickets are non-transferable and non-refundable unless the event is cancelled or rescheduled by the organizer.</p> }
+                @else { <p>Eligible unused paid online tickets can be transferred once before the show, with buyer approval and recipient acceptance. Tickets are non-refundable unless the event is cancelled or rescheduled by the organizer.</p> }
               </details>
             </section>
 
@@ -231,6 +247,11 @@ import { environment } from '../../../environments/environment';
     .main{display:grid;gap:clamp(36px,5vw,64px);min-width:0}h2{margin:8px 0 16px;font-size:clamp(28px,3.6vw,40px)}
     .prose{margin:0 0 14px;color:#c4bdc8;line-height:1.75;font-size:16.5px;max-width:68ch}
     .highlights{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.highlights li{padding:16px 18px 16px 44px;position:relative;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:#d6d0d9;line-height:1.5}.highlights li::before{content:"✦";position:absolute;left:16px;top:15px;color:var(--gold)}
+    .lineup{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+    .lineup a{display:flex;align-items:center;gap:14px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:18px;color:inherit;overflow-wrap:anywhere}
+    .lineup a:hover,.lineup a:focus-visible{border-color:var(--gold)}
+    .lineup span,.lineup img{border-radius:50%;object-fit:cover;width:64px;height:64px;flex:none;background:#6e193f;display:grid;place-items:center;font-size:24px}
+    .lineup strong{color:var(--gold)}
     .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}.gallery img{width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:14px;border:1px solid var(--line)}
     .card{display:grid;gap:10px;padding:22px 24px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);justify-items:start}.card strong{font-family:var(--display);font-size:22px}.card span,.card p{color:#b9b2bd;line-height:1.6;margin:0}
     .sm{min-height:40px;font-size:14px;padding:0 18px}
@@ -401,6 +422,7 @@ export class EventPageComponent implements OnInit {
   }
 
   // ---------- presentation helpers ----------
+  readonly photo = safeImage;
   cover(e: EventView) { return safeImage(e.coverImageUrl || e.brand.eventBannerUrl); }
   gallery(e: EventView) { return (e.gallery || []).map(safeImage).filter((x): x is string => !!x); }
   orgLogo(e: EventView) { return safeImage(e.organizer?.logoUrl || e.brand.organizerLogoUrl); }

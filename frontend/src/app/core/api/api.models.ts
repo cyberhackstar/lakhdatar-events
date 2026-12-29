@@ -38,6 +38,7 @@ export interface OrganizerView {
 }
 
 export interface EventView {
+  artists?: Artist[];
   id: string;
   slug: string;
   name: string;
@@ -313,3 +314,11 @@ export interface OperationsLogPage { items: OperationsLogEntry[]; generatedAt: s
 export interface OperationsHealth { application: string; version: string; checkedAt: string; database: { status: string; latencyMs: number; detail: string }; redis: { status: string; latencyMs: number; detail: string }; queues: { pendingPayments: number; stalePayments: number; providerOrderRecoveryPending: number; pendingRefunds: number; webhookBacklog: number; webhookStuck: number; heldReservations: number; expiredReservations: number; mailPending: number; mailFailed: number; eventNotificationPending: number; eventNotificationFailed: number }; publishedEvents: number; organizers: number; workerEnabled: boolean; }
 
 export interface AdminEventCursorPage { items: Dashboard['events']; nextCursor?: string | null; hasNext: boolean; size: number; total: number; }
+
+export interface Artist { id: string; name: string; genre: string; bio: string; photoUrl?: string | null }
+export interface ArtistOption { artist: Artist; selected: boolean; followers: number }
+export interface ArtistProfile {
+  artist: Artist;
+  organizer: string;
+  shows: {slug: string; name: string; startsAt: string; timezone: string; venue?: string; city?: string}[];
+}
