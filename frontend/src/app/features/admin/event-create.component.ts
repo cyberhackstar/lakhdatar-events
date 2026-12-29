@@ -92,6 +92,7 @@ import { AdminStore } from './admin-store.service';
       </div>
       <p class="hint">Capacity is the overall limit for the event and is fixed after creation, so leave headroom if you plan to add ticket types later.</p>
 
+      <p class="hint">For assigned seating, give the section a unique name and enter 1–36 seats per row. Rows run from A to Z. The section name and layout are fixed after creation. Leave the width blank for general admission.</p>
       <div formArrayName="ticketTypes" class="ticket-list">
         @for (g of tickets.controls; track g; let i = $index) {
           <div class="ticket" [formGroupName]="i">
@@ -103,6 +104,9 @@ import { AdminStore } from './admin-store.service';
             </label>
             <label class="cell">Quantity
               <input class="cell-input" formControlName="totalQuantity" type="number" min="1" inputmode="numeric" placeholder="1000" [class.invalid]="badCell(g, 'totalQuantity')" />
+            </label>
+            <label class="cell">Seats per row
+              <input class="cell-input" formControlName="seatsPerRow" type="number" min="1" max="36" inputmode="numeric" placeholder="Optional" [class.invalid]="badCell(g, 'seatsPerRow')" />
             </label>
             <label class="cell">Min / order
               <input class="cell-input" formControlName="minPerOrder" type="number" min="1" max="20" inputmode="numeric" [class.invalid]="badCell(g, 'minPerOrder')" />
@@ -133,7 +137,7 @@ import { AdminStore } from './admin-store.service';
     .cap{width:96px;min-height:34px;border:1px solid #d9d2c8;border-radius:9px;padding:0 8px;font:inherit;font-size:16px;text-align:center;background:#fff;color:var(--ink);color-scheme:light}
     .hint{margin:10px 0 14px!important;font-size:12px!important;color:#8a8190!important}
     .ticket-list{display:grid;gap:10px}
-    .ticket{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,.7fr) 44px;gap:10px;align-items:end;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
+    .ticket{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,.7fr) 44px;gap:10px;align-items:end;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
     .cell{display:grid;gap:6px;font-size:12px;font-weight:700;color:#4a414d;min-width:0}
     .remove{height:46px;border:1px solid #d8d0c7;border-radius:12px;background:#fff;color:#8f3e42;font-size:22px;line-height:1;cursor:pointer}
     .remove:disabled{opacity:.35;cursor:not-allowed}
@@ -189,6 +193,7 @@ export class EventCreateComponent implements OnInit {
     return this.fb.nonNullable.group({
       name: [name, [Validators.required, Validators.minLength(2), Validators.maxLength(120)]],
       priceRupees: [price, [Validators.required, Validators.min(1), Validators.max(10000000)]],
+      seatsPerRow: this.fb.control<number | null>(null, [Validators.min(1), Validators.max(36)]),
       totalQuantity: [qty, [Validators.required, Validators.min(1), Validators.max(1000000)]],
       minPerOrder: [1, [Validators.required, Validators.min(1), Validators.max(20)]],
       maxPerOrder: [10, [Validators.required, Validators.min(1), Validators.max(20)]]
@@ -231,8 +236,12 @@ export class EventCreateComponent implements OnInit {
     if (bookingEndsAt && effectiveEventEnd && new Date(bookingEndsAt).getTime() > new Date(effectiveEventEnd).getTime()) { this.error = 'Booking can remain open only until the event ends.'; return; }
     const tickets = v.ticketTypes.map((t: any) => ({
       name: String(t.name).trim(), description: '', priceMinorUnits: Math.round(Number(t.priceRupees) * 100),
-      totalQuantity: Number(t.totalQuantity), minPerOrder: Number(t.minPerOrder), maxPerOrder: Number(t.maxPerOrder)
+      seatsPerRow: t.seatsPerRow ?? undefined, totalQuantity: Number(t.totalQuantity), minPerOrder: Number(t.minPerOrder), maxPerOrder: Number(t.maxPerOrder)
     }));
+    if (tickets.some(t => t.seatsPerRow != null && (!Number.isInteger(t.seatsPerRow) ||
+        !Number.isInteger(t.totalQuantity) || t.totalQuantity > t.seatsPerRow * 26 || t.minPerOrder > t.totalQuantity))) {
+      this.error = 'Use whole numbers, no more than 26 rows per section, and a minimum within capacity.'; return;
+    }
     if (tickets.some(t => t.maxPerOrder < t.minPerOrder)) { this.error = 'Maximum tickets per order must be at least the minimum.'; return; }
     if (this.over()) { this.error = `Ticket quantities (${this.allocated()}) exceed the event capacity (${v.capacity}). Raise the capacity or reduce the quantities.`; return; }
 

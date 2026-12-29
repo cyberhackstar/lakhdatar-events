@@ -8,6 +8,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +23,16 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("integration")
 @Import(IntegrationPaymentGatewayConfiguration.class)
 class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
+
+    // Payment provisioning requires a distributed lock after the database hold commits.
+    @Container
+    static final GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void checkoutRedis(DynamicPropertyRegistry properties) {
+        properties.add("spring.data.redis.host", redis::getHost);
+        properties.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
+    }
 
     @Autowired private PublicEventService publicEvents;
     @Autowired private EventManagementService management;

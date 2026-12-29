@@ -156,6 +156,8 @@ public class EventManagementService {
             managerAssignments.save(assignment);
         }
 
+        var tierNames = new java.util.HashSet<String>();
+        var seatedNames = new java.util.HashSet<String>();
         long ticketCapacity = 0;
         if (r.ticketTypes() != null) for (CreateTicketType x : r.ticketTypes()) {
             if (x.name() == null || x.name().isBlank() || x.name().trim().length() > 120 || x.priceMinorUnits() <= 0 || x.totalQuantity() <= 0)
@@ -177,6 +179,11 @@ public class EventManagementService {
             t.setPriceMinorUnits(x.priceMinorUnits()); t.setCurrency("INR"); t.setTotalQuantity(x.totalQuantity());
             t.setMinPerOrder(min); t.setMaxPerOrder(max);
             t.setSaleStartsAt(x.saleStartsAt()); t.setSaleEndsAt(x.saleEndsAt()); t.setStatus(Enums.TicketTypeStatus.ACTIVE);
+            String section = t.getName().toLowerCase(Locale.ROOT);
+            if (seatedNames.contains(section) || (x.seatsPerRow() != null && tierNames.contains(section)))
+                throw new ApiException(HttpStatus.BAD_REQUEST, "SECTION_EXISTS", "Use a unique name for each seated section.");
+            tierNames.add(section);
+            if (x.seatsPerRow() != null) seatedNames.add(section);
             SeatPlan.configure(t, x.seatsPerRow());
             ticketTypes.save(t); ticketCapacity = Math.addExact(ticketCapacity, x.totalQuantity());
         }
@@ -400,9 +407,7 @@ public class EventManagementService {
         t.setMinPerOrder(x.minPerOrder()); t.setMaxPerOrder(x.maxPerOrder()); t.setSaleStartsAt(x.saleStartsAt()); t.setSaleEndsAt(x.saleEndsAt());
         t.setStatus(Enums.TicketTypeStatus.ACTIVE);
         SeatPlan.configure(t, x.seatsPerRow());
-        if (x.seatsPerRow() != null && ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(e.getId()).stream()
-                .anyMatch(other -> other.getName().equalsIgnoreCase(t.getName())))
-            throw new ApiException(HttpStatus.CONFLICT, "SECTION_EXISTS", "Use a unique name for each seated section.");
+        checkSectionName(t, t.getName());
         checkCapacity(e, 0, x.totalQuantity());
         ticketTypes.save(t);
         audit.log(actorId, "TICKET_TYPE_ADDED", "EVENT", e.getPublicId().toString(), t.getPublicId().toString());
@@ -428,6 +433,7 @@ public class EventManagementService {
         validateTicketType(name, price, total, min, max, ss, se, e);
         if (t.getSeatsPerRow() != null && (total != t.getTotalQuantity() || !t.getName().equals(name.trim()) || min > total))
             throw new ApiException(HttpStatus.BAD_REQUEST, "LAYOUT_LOCKED", "Seated section names and capacity are fixed. Check the minimum quantity.");
+        if (!name.trim().equals(t.getName())) checkSectionName(t, name.trim());
         if (total < t.getReservedQuantity() + t.getSoldQuantity())
             throw new ApiException(HttpStatus.CONFLICT, "INVENTORY_BELOW_COMMITTED", "Quantity cannot be lower than tickets already reserved or sold");
         checkCapacity(e, t.getTotalQuantity(), total);
@@ -481,6 +487,14 @@ public class EventManagementService {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TICKET_TYPE_DATES", "Ticket sale cannot remain open past the event end");
         }
     }
+    private void checkSectionName(TicketType type, String name) {
+        if (ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(type.getEventId()).stream()
+                .anyMatch(other -> !Objects.equals(other.getId(), type.getId())
+                        && (type.getSeatsPerRow() != null || other.getSeatsPerRow() != null)
+                        && other.getName().equalsIgnoreCase(name)))
+            throw new ApiException(HttpStatus.CONFLICT, "SECTION_EXISTS", "Use a unique name for each seated section.");
+    }
+
     private void checkCapacity(Event e, int oldTotal, int newTotal) {
         if (e.getCapacity() == null) return;
         long sum = ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(e.getId()).stream().mapToLong(TicketType::getTotalQuantity).sum() - oldTotal + newTotal;

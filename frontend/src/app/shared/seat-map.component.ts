@@ -18,7 +18,7 @@ export function seatRows(count: number, width: number): string[][] {
       {{ selected().length ? 'Change seats' : 'Choose seats' }}
     </button>
     @if (selected().length) { <p>{{ selected().join(' · ') }}</p> }
-    <dialog #map [attr.aria-label]="tier().name + ' seat map'">
+    <dialog #map (close)="visible.set(false)" [attr.aria-label]="tier().name + ' seat map'">
       @if (visible()) {
         <header>
           <div><small>Choose seats</small><h3>{{ tier().name }}</h3></div>
@@ -29,6 +29,7 @@ export function seatRows(count: number, width: number): string[][] {
         @else if (failed()) { <p role="alert">Could not check seats. Refresh to try again.</p> }
         @else {
           <div class="stage">STAGE</div>
+          @if ((tier().seatsPerRow || 0) > 5) { <small>Scroll sideways to see any seats off screen</small> }
           <div class="scroll" tabindex="0" role="group" aria-label="Seat rows, scroll to see more">
             <div class="plan">
               @for (row of rows(); track $index) {
