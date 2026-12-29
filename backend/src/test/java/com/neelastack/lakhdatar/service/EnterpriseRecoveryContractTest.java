@@ -81,7 +81,7 @@ class EnterpriseRecoveryContractTest {
         String svc = Files.readString(Path.of("src/main/java/com/neelastack/lakhdatar/service/AuthService.java"));
         assertTrue(svc.contains("passwordResetTokens.invalidateUnusedByUserId"));
         String refund = Files.readString(Path.of("src/main/java/com/neelastack/lakhdatar/service/RefundService.java"));
-        assertTrue(refund.contains("if (!allowSystem && tickets.findByOrderIdOrderByTicketNumberAsc"));
+        assertTrue(refund.contains("if (!allowSystem && tickets.lockForRefund"));
     }
 
     @Test void privilegedMfaAndPasswordRecoveryArePresent() throws Exception {

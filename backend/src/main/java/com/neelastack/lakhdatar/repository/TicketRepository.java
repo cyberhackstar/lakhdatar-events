@@ -1,6 +1,9 @@
 package com.neelastack.lakhdatar.repository;
 import com.neelastack.lakhdatar.domain.Ticket; import jakarta.persistence.LockModeType; import org.springframework.data.jpa.repository.*; import org.springframework.data.repository.query.Param; import java.util.*;
 public interface TicketRepository extends JpaRepository<Ticket,Long>{
+ @Lock(LockModeType.PESSIMISTIC_WRITE)
+ @Query("select t from Ticket t where t.orderId=:orderId order by t.id")
+ List<Ticket> lockForRefund(@Param("orderId") Long orderId);
  @Query("select tt.id, tt.name from TicketType tt where tt.id in :ids")
  List<Object[]> sectionNames(@Param("ids") Set<Long> ids);
  @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select t from Ticket t where t.publicId=:id") Optional<Ticket> findByPublicIdForUpdate(UUID id);

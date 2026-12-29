@@ -9,6 +9,8 @@ public interface PaymentRepository extends JpaRepository<Payment,Long>{
  Optional<Payment> findByOrderId(Long orderId);
  @Query("select o.eventId, coalesce(sum(p.amountMinor),0) from Payment p, Order o where p.orderId=o.id and o.eventId in :eventIds and p.status in :statuses group by o.eventId") List<Object[]> successfulRevenueByEventIds(@Param("eventIds") Collection<Long> eventIds, @Param("statuses") Collection<com.neelastack.lakhdatar.domain.Enums.PaymentStatus> statuses);
  Optional<Payment> findByPublicId(UUID id);
+ @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select p from Payment p where p.publicId=:id")
+ Optional<Payment> findByPublicIdForUpdate(@Param("id") UUID id);
  Optional<Payment> findByRazorpayOrderId(String id);
  Optional<Payment> findByProviderOrderId(String id);
  Optional<Payment> findByProviderPaymentId(String id);

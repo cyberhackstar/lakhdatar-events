@@ -8,7 +8,6 @@ import com.neelastack.lakhdatar.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -58,7 +57,7 @@ public class RefundService {
 
     PreparedRefund queueCapturedPaymentRefund(Long paymentId, String reason) {
         PreparedRefund prepared = tx.execute(status -> {
-            Payment payment = payments.findById(paymentId).orElseThrow();
+            Payment payment = payments.findByIdForUpdate(paymentId).orElseThrow();
             return prepareRefund(payment.getPublicId(), reason, null, "SYSTEM", true);
         });
         if (prepared != null && !prepared.alreadyQueued()) processRefund(prepared.refundId());
@@ -67,7 +66,7 @@ public class RefundService {
 
     PreparedRefund queueCapturedPaymentRefundOnly(Long paymentId, String reason) {
         return tx.execute(status -> {
-            Payment payment = payments.findById(paymentId).orElseThrow();
+            Payment payment = payments.findByIdForUpdate(paymentId).orElseThrow();
             return prepareRefund(payment.getPublicId(), reason, null, "SYSTEM", true);
         });
     }
@@ -76,8 +75,7 @@ public class RefundService {
         String rr = reason == null ? "Event cancellation" : reason.trim();
         if (rr.length() > 500) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REFUND_REASON", "Refund reason is too long");
 
-        Payment p = payments.findByPublicId(publicId)
-                .flatMap(x -> payments.findByIdForUpdate(x.getId()))
+        Payment p = payments.findByPublicIdForUpdate(publicId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Payment not found"));
         if (p.getStatus() != Enums.PaymentStatus.CAPTURED
                 && p.getStatus() != Enums.PaymentStatus.COMPLETED
@@ -85,7 +83,7 @@ public class RefundService {
             throw new ApiException(HttpStatus.CONFLICT, "REFUND_NOT_ALLOWED", "Payment is not captured");
         }
 
-        Order o = orders.findById(p.getOrderId()).orElseThrow();
+        Order o = orders.findByIdForUpdate(p.getOrderId()).orElseThrow();
         Event event = events.findById(o.getEventId()).orElseThrow();
         if (!allowSystem && !isFinancialRefundApprover(role, event.getOrganizerId(), actorId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Not authorized to refund this payment");
@@ -120,7 +118,7 @@ public class RefundService {
 
         long remainingMinor = p.getAmountMinor() - completedMinor;
         if (remainingMinor <= 0) throw new ApiException(HttpStatus.CONFLICT, "REFUND_EXISTS", "The payment has already been fully refunded");
-        if (!allowSystem && tickets.findByOrderIdOrderByTicketNumberAsc(o.getId()).stream().anyMatch(t -> t.getStatus() == Enums.TicketStatus.CHECKED_IN)) {
+        if (!allowSystem && tickets.lockForRefund(o.getId()).stream().anyMatch(t -> t.getStatus() == Enums.TicketStatus.CHECKED_IN)) {
             throw new ApiException(HttpStatus.CONFLICT, "REFUND_NOT_ALLOWED", "A ticket has already been checked in");
         }
 
@@ -157,16 +155,8 @@ public class RefundService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "REFUND_PROVIDER_ID_REQUIRED", "Provider refund identifier is required");
         }
         boolean acquired = locks.withLock("refund-reconcile:" + paymentId, java.time.Duration.ofMinutes(2), () -> {
-            try {
-                tx.executeWithoutResult(status -> reconcileProviderRefundTx(paymentId, providerRefundId.trim(), providerStatus, amountMinor, providerReceipt));
-            } catch (DataIntegrityViolationException ex) {
-                // Concurrent delivery of the same provider refund can race the unique provider_refund_id key.
-                Refund existing = refunds.findByProviderRefundId(providerRefundId.trim()).orElse(null);
-                if (existing == null || !Objects.equals(existing.getPaymentId(), paymentId)) throw ex;
-                if (existing.getAmountMinor() != amountMinor) {
-                    throw new ApiException(HttpStatus.CONFLICT, "REFUND_EVENT_MISMATCH", "Provider refund amount changed for an existing refund");
-                }
-            }
+            tx.executeWithoutResult(status -> reconcileProviderRefundTx(
+                    paymentId, providerRefundId.trim(), providerStatus, amountMinor, providerReceipt));
         });
         if (!acquired) throw new ApiException(HttpStatus.CONFLICT, "REFUND_RECONCILIATION_BUSY", "Refund reconciliation is already in progress");
     }
@@ -183,6 +173,11 @@ public class RefundService {
         if (r != null && !Objects.equals(r.getPaymentId(), paymentId)) {
             throw new ApiException(HttpStatus.CONFLICT, "REFUND_PROVIDER_ID_REUSED", "Provider refund is already linked to another payment");
         }
+
+        // A provider ID fixes the amount. A late processing/failed event cannot undo a completed refund.
+        if (r != null && r.getAmountMinor() != amountMinor)
+            throw new ApiException(HttpStatus.CONFLICT, "REFUND_EVENT_MISMATCH", "Provider refund amount changed for an existing refund");
+        if (r != null && r.getStatus() == Enums.RefundStatus.COMPLETED) return;
 
         // A provider receipt identifies a refund request, but it may legitimately be reused by
         // multiple provider refund records when a provider performs partial/multiple refunds.
@@ -207,17 +202,6 @@ public class RefundService {
         if (r.getProviderRefundId() != null && !Objects.equals(r.getProviderRefundId(), providerRefundId)) {
             throw new ApiException(HttpStatus.CONFLICT, "REFUND_PROVIDER_ID_MISMATCH", "A different provider refund is already linked to this refund");
         }
-        if (r.getId() != null && r.getAmountMinor() != amountMinor) {
-            // Never overwrite a local full-refund request with a smaller external partial refund.
-            // The partial provider refund gets its own Refund row so the ledger remains accurate.
-            Refund replacement = new Refund();
-            replacement.setPaymentId(paymentId);
-            replacement.setAmountMinor(amountMinor);
-            replacement.setReason("External provider refund");
-            replacement.setAttemptCount(0);
-            r = replacement;
-        }
-
         Long currentRefundId = r.getId();
         boolean done = isCompletedStatus(providerStatus);
         boolean failed = isFailedStatus(providerStatus);
@@ -227,7 +211,7 @@ public class RefundService {
                 .filter(x -> currentRefundId == null || !Objects.equals(x.getId(), currentRefundId))
                 .mapToLong(Refund::getAmountMinor)
                 .sum();
-        if (done && otherCompleted + amountMinor > payment.getAmountMinor()) {
+        if (done && otherCompleted > payment.getAmountMinor() - amountMinor) {
             throw new ApiException(HttpStatus.CONFLICT, "REFUND_TOTAL_EXCEEDS_PAYMENT", "Provider refunds exceed the local payment amount");
         }
 
@@ -238,6 +222,8 @@ public class RefundService {
         r.setAttemptCount(r.getAttemptCount() + 1);
         r.setStatus(done ? Enums.RefundStatus.COMPLETED : (failed ? Enums.RefundStatus.FAILED : Enums.RefundStatus.PROCESSING));
         if (done) {
+            r.setManualReviewRequired(false);
+            r.setLastError(null);
             r.setNextAttemptAt(Instant.now());
         } else if (failed) {
             r.setNextAttemptAt(nextRetryAt(Math.max(1, r.getAttemptCount())));
@@ -247,11 +233,7 @@ public class RefundService {
         }
         if (r.getId() == null) refunds.saveAndFlush(r);
 
-        long totalCompleted = existing.stream()
-                .filter(x -> x.getStatus() == Enums.RefundStatus.COMPLETED)
-                .filter(x -> currentRefundId == null || !Objects.equals(x.getId(), currentRefundId))
-                .mapToLong(Refund::getAmountMinor)
-                .sum() + (done ? amountMinor : 0);
+        long totalCompleted = otherCompleted + (done ? amountMinor : 0);
 
         // A locally initiated refund request may have been satisfied by several external
         // provider refunds. Do not leave that request stuck in PROCESSING when no single
@@ -287,11 +269,11 @@ public class RefundService {
                         x.setLastError("Payment was fully refunded through one or more provider refund transactions.");
                         x.setLastAttemptAt(Instant.now());
                     });
-            orders.findById(payment.getOrderId()).ifPresent(o -> {
+            orders.findByIdForUpdate(payment.getOrderId()).ifPresent(o -> {
                 o.setStatus(Enums.OrderStatus.CANCELLED);
                 reservationService.releaseOrder(o.getId());
             });
-            tickets.findByOrderIdOrderByTicketNumberAsc(payment.getOrderId())
+            tickets.lockForRefund(payment.getOrderId())
                     .forEach(t -> { if (t.getStatus() != Enums.TicketStatus.CHECKED_IN) t.setStatus(Enums.TicketStatus.REFUNDED); });
             audit.log(null, "REFUND_COMPLETED", "PAYMENT", payment.getPublicId().toString(), null);
         } else if (done) {
@@ -302,8 +284,8 @@ public class RefundService {
     }
 
     public void markManualReviewRequired(Long refundId, String reason) {
-        tx.executeWithoutResult(status -> refunds.findById(refundId).ifPresent(r -> {
-            if (r.getStatus() == Enums.RefundStatus.COMPLETED) return;
+        tx.executeWithoutResult(status -> refunds.findByIdForUpdate(refundId).ifPresent(r -> {
+            if (!recoverable(r)) return;
             r.setStatus(Enums.RefundStatus.FAILED);
             r.setManualReviewRequired(true);
             r.setLastError(reason == null || reason.isBlank() ? "Manual review required" : safeError(new IllegalStateException(reason)));
@@ -313,9 +295,14 @@ public class RefundService {
         }));
     }
 
+    private static boolean recoverable(Refund r) {
+        return r!=null && !r.isManualReviewRequired() &&
+                (r.getStatus()==Enums.RefundStatus.PROCESSING || r.getStatus()==Enums.RefundStatus.REQUESTED);
+    }
+
     public void processRefund(Long refundId) {
         Refund pending = refunds.findById(refundId).orElse(null);
-        if (pending == null || pending.getStatus() == Enums.RefundStatus.COMPLETED) return;
+        if (!recoverable(pending)) return;
         Payment payment = payments.findById(pending.getPaymentId()).orElse(null);
         if (payment == null || payment.getProviderOrderId() == null) return;
         locks.withLock("refund:" + payment.getId(), java.time.Duration.ofMinutes(3), () -> {
@@ -326,7 +313,7 @@ public class RefundService {
 
     private void finalizeFromProvider(Long refundId, Payment payment) {
         Refund pending = refunds.findById(refundId).orElse(null);
-        if (pending == null || pending.getStatus() == Enums.RefundStatus.COMPLETED) return;
+        if (!recoverable(pending)) return;
         try {
             PaymentGatewayProvider provider = gateways.forPayment(payment);
             var providerPayments = provider.fetchPaymentsForOrder(payment.getProviderOrderId());
@@ -338,10 +325,10 @@ public class RefundService {
             String receipt = pending.getProviderReceipt();
             String clean = pending.getPublicId().toString().replace("-", "");
             String desired = "LKRF-" + clean.substring(0, 16);
-            if (!desired.equals(receipt)) {
+            if (receipt == null && pending.getProviderRefundId() == null) {
                 receipt = desired;
                 final String rr = receipt;
-                tx.executeWithoutResult(s -> refunds.findById(refundId).ifPresent(x -> x.setProviderReceipt(rr)));
+                tx.executeWithoutResult(s -> refunds.findByIdForUpdate(refundId).filter(RefundService::recoverable).ifPresent(x -> x.setProviderReceipt(rr)));
             }
             String idempotency = "LKREF-" + clean.substring(0, 24);
             final String refundReceipt = receipt;
@@ -357,10 +344,20 @@ public class RefundService {
                 if (providerRefund.id() == null || providerRefund.id().isBlank() || providerRefund.amount() <= 0) continue;
                 reconcileProviderRefund(payment.getId(), providerRefund.id(), providerRefund.status(), providerRefund.amount(), providerRefund.receipt());
             }
+            // A callback may have settled this request while provider history was in flight.
+            Refund current = refunds.findById(refundId).orElse(null);
+            if (!recoverable(current)) return;
+            if (current.getProviderRefundId()!=null) {
+                // Poll linked records only. A missing or paginated history is never authority to issue again.
+                if (providerRefunds.stream().noneMatch(x -> current.getProviderRefundId().equals(x.id())))
+                    throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"REFUND_LEDGER_UNAVAILABLE","Linked refund was absent from provider history");
+                return;
+            }
             boolean hasProcessingProviderRefund = providerRefunds.stream()
                     .anyMatch(x -> x.id() != null && x.amount() > 0 && !isCompletedStatus(x.status()) && !isFailedStatus(x.status()));
             if (hasProcessingProviderRefund) {
-                tx.executeWithoutResult(status -> refunds.findById(refundId).ifPresent(r -> {
+                tx.executeWithoutResult(status -> refunds.findByIdForUpdate(refundId).ifPresent(r -> {
+                    if (!recoverable(r)) return;
                     r.setProviderStatus("REFUND_PROCESSING");
                     r.setLastAttemptAt(Instant.now());
                     r.setNextAttemptAt(Instant.now().plus(Duration.ofMinutes(2)));
@@ -373,6 +370,11 @@ public class RefundService {
                     .filter(x -> x.id() != null && x.amount() > 0 && isCompletedStatus(x.status()))
                     .mapToLong(PaymentGatewayProvider.ProviderRefund::amount)
                     .sum();
+            long localCompleted = refunds.findAllByPaymentIdOrderByCreatedAtAscIdAsc(payment.getId()).stream()
+                    .filter(x -> x.getStatus()==Enums.RefundStatus.COMPLETED).mapToLong(Refund::getAmountMinor).sum();
+            if (localCompleted!=completedProviderTotal || providerPayment.amountRefunded()>completedProviderTotal
+                    || ("refunded".equalsIgnoreCase(providerPayment.status()) && completedProviderTotal<payment.getAmountMinor()))
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"REFUND_LEDGER_UNAVAILABLE","Refund totals have not reconciled");
             long remainingProviderAmount = payment.getAmountMinor() - completedProviderTotal;
             if (remainingProviderAmount <= 0) return;
 
@@ -381,17 +383,16 @@ public class RefundService {
             // failed/manual when its amount no longer matches the provider balance. An explicit
             // retry then creates a fresh refund record for the remaining refundable amount.
             final long effectiveRefundAmount = pending.getAmountMinor();
-            if (effectiveRefundAmount <= 0 || effectiveRefundAmount > remainingProviderAmount) {
-                // The provider already refunded part of the payment and the current local refund
-                // request represents more than the remaining balance. Its row has been marked
-                // failed by reconciliation so an explicit retry can create a fresh refund record
-                // with a fresh receipt/idempotency key and the correct remaining amount.
+            if (effectiveRefundAmount <= 0 || effectiveRefundAmount != remainingProviderAmount) {
+                markManualReviewRequired(refundId,"Refund amount differs from remaining provider balance");
                 return;
             }
 
+            if (!recoverable(refunds.findById(refundId).orElse(null))) return;
             var result = provider.refund(providerPayment.id(), payment.getProviderOrderId(), effectiveRefundAmount, pending.getReason(), refundReceipt, idempotency);
             if (result == null || result.id() == null) {
-                tx.executeWithoutResult(status -> refunds.findById(refundId).ifPresent(r -> {
+                tx.executeWithoutResult(status -> refunds.findByIdForUpdate(refundId).ifPresent(r -> {
+                    if (!recoverable(r)) return;
                     r.setProviderStatus("PENDING");
                     r.setStatus(Enums.RefundStatus.PROCESSING);
                     r.setLastAttemptAt(Instant.now());
@@ -404,7 +405,8 @@ public class RefundService {
             }
         } catch (Exception ex) {
             EnterpriseLog.error(log, "refund.processing.failed", ex, "event.category", "payment", "refund.id", refundId, "payment.id", payment.getId(), "error.type", ex.getClass().getSimpleName());
-            tx.executeWithoutResult(s -> refunds.findById(refundId).ifPresent(r -> {
+            tx.executeWithoutResult(s -> refunds.findByIdForUpdate(refundId).ifPresent(r -> {
+                if (!recoverable(r)) return;
                 r.setLastError(safeError(ex));
                 r.setLastAttemptAt(Instant.now());
                 r.setAttemptCount(r.getAttemptCount() + 1);
