@@ -52,7 +52,7 @@ public class PublicEventService {
 
     public record TicketTypeView(UUID id, String name, String description, long priceMinorUnits, String currency,
                                  int availableQuantity, int minPerOrder, int maxPerOrder, String status,
-                                 Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer seatCount, Integer stagePosition) {}
+                                 Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer seatCount, Integer stagePosition, Long regularPriceMinor, Instant earlyEndsAt) {}
 
     public record OrganizerView(String slug, String name, String logoUrl, String description, String website,
                                 String contactEmail, String contactPhone, String address, String supportHours,
@@ -182,13 +182,14 @@ public class PublicEventService {
         Organizer o = organizers.findById(e.getOrganizerId()).orElse(null);
         Venue v = e.getVenueId() == null ? null : venues.findById(e.getVenueId()).orElse(null);
         List<TicketType> types = ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(e.getId());
+        Instant now = Instant.now();
         List<TicketTypeView> t = types.stream().map(x -> new TicketTypeView(x.getPublicId(), x.getName(), x.getDescription(),
-                x.getPriceMinorUnits(), x.getCurrency(), Math.max(0, x.availableQuantity()), x.getMinPerOrder(),
+                x.priceAt(now), x.getCurrency(), Math.max(0, x.availableQuantity()), x.getMinPerOrder(),
                 x.getMaxPerOrder(), x.getStatus().name(), x.getSaleStartsAt(), x.getSaleEndsAt(), x.getSeatsPerRow(),
-                x.getSeatsPerRow() == null ? null : x.getTotalQuantity(), x.getStagePosition())).toList();
+                x.getSeatsPerRow() == null ? null : x.getTotalQuantity(), x.getStagePosition(),
+                x.earlyAt(now) ? x.getPriceMinorUnits() : null, x.earlyAt(now) ? x.getEarlyEndsAt() : null)).toList();
 
         long available = 0, total = 0, onSaleAvailable = 0; Long minPrice = null; boolean hasOnSale = false;
-        Instant now = Instant.now();
         for (TicketType x : types) {
             if (x.getStatus() != Enums.TicketTypeStatus.ACTIVE) continue;
             long remaining = Math.max(0, x.availableQuantity());
@@ -197,7 +198,7 @@ public class PublicEventService {
             if (onSale) {
                 hasOnSale = true;
                 onSaleAvailable += remaining;
-                if (minPrice == null || x.getPriceMinorUnits() < minPrice) minPrice = x.getPriceMinorUnits();
+                if (minPrice == null || x.priceAt(now) < minPrice) minPrice = x.priceAt(now);
             }
         }
         String organizerName = o == null ? "Event organizer" : o.getName();

@@ -47,13 +47,17 @@ public record EventOffer(String code, int percentOff, long minimumMinor, Instant
     }
 
     static Quote quote(EventOffer offer, String requested, List<TicketType> types, Map<UUID,Integer> counts) {
-        if (offer == null || !offer.code.equals(normalize(requested)) || !offer.expiresAt.isAfter(Instant.now()))
+        return quote(offer,requested,types,counts,Instant.now());
+    }
+
+    static Quote quote(EventOffer offer, String requested, List<TicketType> types, Map<UUID,Integer> counts, Instant now) {
+        if (offer == null || !offer.code.equals(normalize(requested)) || !offer.expiresAt.isAfter(now))
             throw new ApiException(HttpStatus.CONFLICT,"OFFER_INVALID","This code is invalid or expired for this event.");
         long subtotal = 0, payable = 0;
         for (TicketType t : types) {
             int qty = counts.get(t.getPublicId());
-            subtotal = Math.addExact(subtotal, Math.multiplyExact(t.getPriceMinorUnits(),qty));
-            payable = Math.addExact(payable, Math.multiplyExact(unit(t.getPriceMinorUnits(),offer.percentOff),qty));
+            subtotal = Math.addExact(subtotal, Math.multiplyExact(t.priceAt(now),qty));
+            payable = Math.addExact(payable, Math.multiplyExact(unit(t.priceAt(now),offer.percentOff),qty));
         }
         if (subtotal < offer.minimumMinor || payable < 100 || subtotal == payable)
             throw new ApiException(HttpStatus.CONFLICT,"OFFER_INELIGIBLE","This cart does not qualify for the offer.");

@@ -40,7 +40,12 @@ public class EventManagementService {
     private final EventNotificationService eventNotifications;
 
     public record CreateTicketType(String name, String description, long priceMinorUnits, int totalQuantity,
-                                   int minPerOrder, int maxPerOrder, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow) {
+                                   int minPerOrder, int maxPerOrder, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow,
+                                   Long earlyPriceMinor, Instant earlyEndsAt) {
+        public CreateTicketType(String name, String description, long priceMinorUnits, int totalQuantity,
+                                int minPerOrder, int maxPerOrder, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow) {
+            this(name,description,priceMinorUnits,totalQuantity,minPerOrder,maxPerOrder,saleStartsAt,saleEndsAt,seatsPerRow,null,null);
+        }
         public CreateTicketType(String name, String description, long priceMinorUnits, int totalQuantity,
                                 int minPerOrder, int maxPerOrder, Instant saleStartsAt, Instant saleEndsAt) {
             this(name, description, priceMinorUnits, totalQuantity, minPerOrder, maxPerOrder, saleStartsAt, saleEndsAt, null);
@@ -64,11 +69,19 @@ public class EventManagementService {
                                      Boolean clearEndsAt, Boolean clearBookingStartsAt, Boolean clearBookingEndsAt, String paymentProvider, String organizerLogoUrl, String eventLogoUrl, String eventBannerUrl, String brandingMode) {}
     public record UpdateTicketType(String name, String description, Long priceMinorUnits, Integer totalQuantity,
                                    Integer minPerOrder, Integer maxPerOrder, Instant saleStartsAt, Instant saleEndsAt, String status,
-                                   Boolean clearSaleStartsAt, Boolean clearSaleEndsAt) {}
+                                   Boolean clearSaleStartsAt, Boolean clearSaleEndsAt,
+                                   Long earlyPriceMinor, Instant earlyEndsAt, Boolean clearEarlyPrice) {
+        public UpdateTicketType(String name, String description, Long priceMinorUnits, Integer totalQuantity,
+                                Integer minPerOrder, Integer maxPerOrder, Instant saleStartsAt, Instant saleEndsAt,
+                                String status, Boolean clearSaleStartsAt, Boolean clearSaleEndsAt) {
+            this(name,description,priceMinorUnits,totalQuantity,minPerOrder,maxPerOrder,saleStartsAt,saleEndsAt,status,
+                    clearSaleStartsAt,clearSaleEndsAt,null,null,null);
+        }
+    }
     public record TicketTypeCreated(UUID id, String name) {}
     public record AdminTicketView(UUID id, String name, String description, long priceMinorUnits, String currency,
                                   int totalQuantity, int soldQuantity, int reservedQuantity, int availableQuantity,
-                                  int minPerOrder, int maxPerOrder, String status, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer stagePosition) {}
+                                  int minPerOrder, int maxPerOrder, String status, Instant saleStartsAt, Instant saleEndsAt, Integer seatsPerRow, Integer stagePosition, Long earlyPriceMinor, Instant earlyEndsAt) {}
     public record PublishReadinessView(boolean ready, List<String> blockers, List<String> warnings) {}
     public record EventInsights(long capturedMinor, long refundedMinor, long netMinor, long lastSevenDaysMinor,
                                 long sales, long waiting, long issued, long allocated) {}
@@ -205,6 +218,7 @@ public class EventManagementService {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "SECTION_EXISTS", "Use a unique name for each seated section.");
             tierNames.add(section);
             if (x.seatsPerRow() != null) seatedNames.add(section);
+            configurePrice(t,e,x.earlyPriceMinor(),x.earlyEndsAt());
             SeatPlan.configure(t, x.seatsPerRow());
             if (x.seatsPerRow() != null) t.setStagePosition(++stagePosition);
             ticketTypes.save(t); ticketCapacity = Math.addExact(ticketCapacity, x.totalQuantity());
@@ -227,7 +241,7 @@ public class EventManagementService {
                 .map(t -> new AdminTicketView(t.getPublicId(), t.getName(), t.getDescription(), t.getPriceMinorUnits(),
                         t.getCurrency(), t.getTotalQuantity(), t.getSoldQuantity(), t.getReservedQuantity(),
                         Math.max(0, t.availableQuantity()), t.getMinPerOrder(), t.getMaxPerOrder(),
-                        t.getStatus().name(), t.getSaleStartsAt(), t.getSaleEndsAt(), t.getSeatsPerRow(), t.getStagePosition())).toList();
+                        t.getStatus().name(), t.getSaleStartsAt(), t.getSaleEndsAt(), t.getSeatsPerRow(), t.getStagePosition(), t.getEarlyPriceMinor(), t.getEarlyEndsAt())).toList();
         return new AdminEventView(e.getPublicId(), e.getSlug(), e.getName(), e.getShortDescription(), e.getDescription(),
                 e.getCategory(), e.getStartsAt(), e.getEndsAt(), e.getCapacity(), e.getTimezone(), e.getCurrency(),
                 v == null ? null : v.getName(), v == null ? null : v.getAddress(), v == null ? null : v.getCity(),
@@ -429,6 +443,7 @@ public class EventManagementService {
         t.setPriceMinorUnits(x.priceMinorUnits()); t.setCurrency(e.getCurrency()); t.setTotalQuantity(x.totalQuantity());
         t.setMinPerOrder(x.minPerOrder()); t.setMaxPerOrder(x.maxPerOrder()); t.setSaleStartsAt(x.saleStartsAt()); t.setSaleEndsAt(x.saleEndsAt());
         t.setStatus(Enums.TicketTypeStatus.ACTIVE);
+        configurePrice(t,e,x.earlyPriceMinor(),x.earlyEndsAt());
         SeatPlan.configure(t, x.seatsPerRow());
         if (x.seatsPerRow() != null) {
             var sections = ticketTypes.findByEventIdOrderByPriceMinorUnitsAsc(e.getId()).stream()
@@ -471,6 +486,11 @@ public class EventManagementService {
         t.setName(name.trim()); if (r.description() != null) t.setDescription(r.description());
         t.setPriceMinorUnits(price); t.setTotalQuantity(total); t.setMinPerOrder(min); t.setMaxPerOrder(max);
         t.setSaleStartsAt(ss); t.setSaleEndsAt(se);
+        if (Boolean.TRUE.equals(r.clearEarlyPrice())) configurePrice(t,e,null,null);
+        else if (r.earlyPriceMinor()!=null || r.earlyEndsAt()!=null)
+            configurePrice(t,e,r.earlyPriceMinor(),r.earlyEndsAt());
+        else if (t.getEarlyPriceMinor()!=null && price<=t.getEarlyPriceMinor())
+            throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_EARLY_PRICE","Clear the old early-bird price first.");
         if (r.status() != null) {
             try { t.setStatus(Enums.TicketTypeStatus.valueOf(r.status())); }
             catch (IllegalArgumentException ex) { throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_STATUS", "Unknown ticket type status"); }
@@ -516,6 +536,25 @@ public class EventManagementService {
         if (to != null && effectiveEventEnd != null && to.isAfter(effectiveEventEnd))
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BOOKING_WINDOW", "Booking can remain open only until the event ends");
     }
+    private void configurePrice(TicketType t, Event e, Long early, Instant end) {
+        if (early == null && end == null) {
+            t.setEarlyPriceMinor(null);
+            t.setEarlyEndsAt(null);
+            return;
+        }
+        if (early == null || early < 100 || early >= t.getPriceMinorUnits())
+            throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_EARLY_PRICE","Early-bird tickets must cost at least ₹1 and less than the regular price.");
+        Instant eventEnd = e.getEndsAt() != null ? e.getEndsAt() : e.getStartsAt();
+        if (end == null || !end.isAfter(Instant.now()) || end.isAfter(eventEnd)
+                || (e.getBookingStartsAt()!=null && !end.isAfter(e.getBookingStartsAt()))
+                || (e.getBookingEndsAt()!=null && end.isAfter(e.getBookingEndsAt()))
+                || (t.getSaleStartsAt()!=null && !end.isAfter(t.getSaleStartsAt()))
+                || (t.getSaleEndsAt()!=null && end.isAfter(t.getSaleEndsAt())))
+            throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_EARLY_END","Choose a future early-bird cutoff within the booking and ticket sale windows.");
+        t.setEarlyPriceMinor(early);
+        t.setEarlyEndsAt(end);
+    }
+
     private void validateTicketType(String name, long price, int total, int min, int max, Instant ss, Instant se, Event event) {
         if (name == null || name.isBlank() || name.trim().length() > 120 || price <= 0 || total <= 0)
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TICKET_TYPE", "Ticket name, price and quantity are invalid");

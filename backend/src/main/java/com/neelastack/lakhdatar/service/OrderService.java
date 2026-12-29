@@ -165,7 +165,7 @@ requestedTypes.add(new TicketTypeRequest(
         requestedTypes.sort(Comparator.comparing(TicketTypeRequest::ticketTypeId));
 
         Map<Long,String> selectedLabels = new HashMap<>();
-        long total=0; List<TicketType> lockedTypes=new ArrayList<>();
+        List<TicketType> lockedTypes=new ArrayList<>();
         for(TicketTypeRequest typeRequest:requestedTypes){
             TicketType locked=reservationService.reserve(typeRequest.ticketTypeId(), typeRequest.quantity());
             // ReservationService locks the ticket-type row. Validate the locked snapshot, not the stale
@@ -176,9 +176,7 @@ requestedTypes.add(new TicketTypeRequest(
                     selections.get(locked.getPublicId()), locked.getSeatsPerRow() == null
                             ? Set.of() : reservations.occupiedSeats(locked.getId())));
             lockedTypes.add(locked);
-            total=Math.addExact(total,Math.multiplyExact(locked.getPriceMinorUnits(),typeRequest.quantity()));
         }
-        if(total<=0) throw new ApiException(HttpStatus.CONFLICT,"FREE_CHECKOUT_UNSUPPORTED","Zero-value checkout is not enabled for this deployment");
         // Take the event lock only for the final inventory/order commit. This preserves the cancellation/update
         // race guarantee without serializing all buyers on the same event row for the entire checkout transaction.
         Event lockedEvent=events.findByIdForUpdate(event.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"EVENT_NOT_FOUND","Event not found"));
@@ -187,8 +185,15 @@ requestedTypes.add(new TicketTypeRequest(
         if (commitBookingBlock != null) {
             throw new ApiException(HttpStatus.CONFLICT, commitBookingBlock, bookingBlockMessage(commitBookingBlock));
         }
+        // Resolve all prices from locked rows at one instant, even if the cutoff passed during lock acquisition.
+        long total=0;
+        for (TicketType locked : lockedTypes) {
+            long price = locked.priceAt(commitNow);
+            total = Math.addExact(total,Math.multiplyExact(price,merged.get(locked.getPublicId())));
+        }
+        if(total<=0) throw new ApiException(HttpStatus.CONFLICT,"FREE_CHECKOUT_UNSUPPORTED","Zero-value checkout is not enabled for this deployment");
         EventOffer.Quote offer = request.offerCode() == null ? null :
-                EventOffer.quote(EventOffer.read(jdbc,lockedEvent.getId()),request.offerCode(),lockedTypes,merged);
+                EventOffer.quote(EventOffer.read(jdbc,lockedEvent.getId()),request.offerCode(),lockedTypes,merged,commitNow);
         if (offer != null) total = offer.payableMinor();
         if ((offer != null || request.expectedTotalMinor() != null) && !Objects.equals(request.expectedTotalMinor(),total))
             throw new ApiException(HttpStatus.CONFLICT,"PRICE_CHANGED","The price changed. Review your order before paying.");
@@ -204,7 +209,7 @@ requestedTypes.add(new TicketTypeRequest(
         EnterpriseLog.info(log, "order.created", "event.category", "order", "order.id", order.getId(), "order.number", order.getOrderNumber(), "event.id", order.getEventId(), "order.total_minor", order.getTotalMinorUnits(), "order.status", order.getStatus().name());
         for(TicketType tt:lockedTypes){
             int q=merged.get(tt.getPublicId());
-            OrderItem oi=new OrderItem(); oi.setOrderId(order.getId()); oi.setTicketTypeId(tt.getId()); oi.setQuantity(q); oi.setUnitPriceMinor(EventOffer.unit(tt.getPriceMinorUnits(),offer == null ? 0 : offer.percentOff())); oi.setSubtotalMinor(Math.multiplyExact(oi.getUnitPriceMinor(),q)); items.save(oi);
+            OrderItem oi=new OrderItem(); oi.setOrderId(order.getId()); oi.setTicketTypeId(tt.getId()); oi.setQuantity(q); oi.setUnitPriceMinor(EventOffer.unit(tt.priceAt(commitNow),offer == null ? 0 : offer.percentOff())); oi.setSubtotalMinor(Math.multiplyExact(oi.getUnitPriceMinor(),q)); items.save(oi);
             TicketReservation r=new TicketReservation(); r.setOrderId(order.getId()); r.setTicketTypeId(tt.getId()); r.setQuantity(q); r.setStatus(Enums.ReservationStatus.HELD); r.setExpiresAt(expires); r.setSeatLabels(selectedLabels.get(tt.getId())); reservations.save(r);
         }
         Payment p=new Payment(); p.setOrderId(order.getId()); p.setAmountMinor(total); p.setCurrency(order.getCurrency()); p.setProvider(event.getPaymentProvider()); p.setStatus(Enums.PaymentStatus.CREATED); p.setRazorpayOrderState("NOT_CREATED"); p.setRazorpayOrderAttempts(0); payments.saveAndFlush(p);

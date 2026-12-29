@@ -42,7 +42,7 @@ class MultiEventContractTest {
     @Test void publicApiNeverAcceptsClientSuppliedPricesOrOrganizerOnCheckout() throws Exception {
         String src = Files.readString(Path.of("src/main/java/com/neelastack/lakhdatar/service/OrderService.java"));
         assertTrue(src.contains("Ticket type does not belong to this event"), "cross-event ticket types must be rejected");
-        assertTrue(src.contains("locked.getPriceMinorUnits()"), "price must come from the locked database row");
+        assertTrue(src.contains("locked.priceAt(commitNow)"), "price must come from the locked database row");
     }
 
     @Test void noHardCodedDefaultEventOrProductionLocalhost() throws Exception {

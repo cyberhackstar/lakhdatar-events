@@ -116,8 +116,10 @@ public class EventCatalogRepository {
         if (c.minPriceMinor() != null || c.maxPriceMinor() != null) {
             w.append(" and exists (select 1 from TicketType t where t.eventId = e.id and t.status = :ttStatus");
             p.put("ttStatus", Enums.TicketTypeStatus.ACTIVE);
-            if (c.minPriceMinor() != null) { w.append(" and t.priceMinorUnits >= :minPrice"); p.put("minPrice", c.minPriceMinor()); }
-            if (c.maxPriceMinor() != null) { w.append(" and t.priceMinorUnits <= :maxPrice"); p.put("maxPrice", c.maxPriceMinor()); }
+            p.putIfAbsent("now",Instant.now());
+            w.append(" and (t.saleStartsAt is null or t.saleStartsAt <= :now) and (t.saleEndsAt is null or t.saleEndsAt > :now)");
+            if (c.minPriceMinor() != null) { w.append(" and ").append(TicketTypeRepository.PRICE_AT_NOW).append(" >= :minPrice"); p.put("minPrice", c.minPriceMinor()); }
+            if (c.maxPriceMinor() != null) { w.append(" and ").append(TicketTypeRepository.PRICE_AT_NOW).append(" <= :maxPrice"); p.put("maxPrice", c.maxPriceMinor()); }
             w.append(")");
         }
         return w.toString();

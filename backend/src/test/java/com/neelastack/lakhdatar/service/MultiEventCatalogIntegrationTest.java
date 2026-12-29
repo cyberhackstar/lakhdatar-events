@@ -341,6 +341,55 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         return new PublicEventService.Filter(null, null, null, o.getSlug(), null, null, null, null, null);
     }
 
+    @Test void earlyPricingMatchesSearchCouponsAndLockedOrdersAcrossCutoff() {
+        User admin = new User();
+        admin.setEmail("pricing-" + UUID.randomUUID() + "@test.invalid");
+        admin.setPasswordHash("test-only");
+        admin.setFullName("Pricing Admin");
+        admin.setRole(Enums.UserRole.ADMIN);
+        Long actor = users.saveAndFlush(admin).getId();
+        var org = organizer("early");
+        var e = event(org,"show",Enums.EventStatus.PUBLISHED,5,"Jaipur","Music");
+        Instant until = Instant.now().plusSeconds(3600);
+        var bad = new EventManagementService.CreateTicketType("VIP","",10000L,10,1,5,null,null,null,11000L,until);
+        assertEquals("INVALID_EARLY_PRICE",assertThrows(ApiException.class,
+                () -> management.addTicketType(e.getPublicId(),bad,actor,"ADMIN")).code());
+        var section = new EventManagementService.CreateTicketType("VIP","",10000L,10,1,5,null,null,null,8000L,until);
+        management.addTicketType(e.getPublicId(),section,actor,"ADMIN");
+        var filter = new PublicEventService.Filter(null,null,null,org.getSlug(),null,null,null,7500L,8500L);
+        assertEquals(8000L,publicEvents.list(filter,0,10).items().getFirst().startingPriceMinor());
+        var detail = publicEvents.getBySlug(e.getSlug());
+        var pass = detail.ticketTypes().getFirst();
+        assertEquals(10000L,pass.regularPriceMinor());
+        assertEquals(8000L,pass.priceMinorUnits());
+        var lines = List.of(new OrderService.CheckoutItem(pass.id(),2,null));
+        String key = UUID.randomUUID().toString();
+        management.setOffer(e.getPublicId(),new EventOffer("SAVE10",10,0,until),actor,"ADMIN");
+        var quote = checkout.quoteOffer(e.getPublicId(),"SAVE10",lines,key);
+        assertEquals(16000L,quote.subtotalMinor());
+        assertEquals(14400L,quote.payableMinor());
+        var request = new OrderService.CheckoutRequest(e.getPublicId(),"Buyer",key+"@example.org","9876543210",
+                key,lines,key,"SAVE10",quote.payableMinor());
+        var hold = checkout.checkout(request);
+        assertEquals(14400L,hold.amountMinorUnits());
+        var order = orders.findByIdempotencyKey(key).orElseThrow();
+        assertEquals(7200L,orderItems.findByOrderId(order.getId()).getFirst().getUnitPriceMinor());
+        jdbc.update("update ticket_types set early_ends_at=now()-interval '1 second' where public_id=?",pass.id());
+        assertEquals(0,publicEvents.list(filter,0,10).total());
+        assertEquals(10000L,publicEvents.getBySlug(e.getSlug()).startingPriceMinor());
+        assertEquals(14400L,checkout.checkout(request).amountMinorUnits());
+        String newKey = UUID.randomUUID().toString();
+        var stale = new OrderService.CheckoutRequest(e.getPublicId(),"Buyer",newKey+"@example.org","9876543210",
+                newKey,lines,newKey,null,16000L);
+        assertEquals("PRICE_CHANGED",assertThrows(ApiException.class,() -> checkout.checkout(stale)).code());
+        assertTrue(orders.findByIdempotencyKey(newKey).isEmpty());
+        assertEquals(2,types.findByPublicId(pass.id()).orElseThrow().getReservedQuantity());
+        var clear = new EventManagementService.UpdateTicketType(null,null,null,null,null,null,null,null,null,
+                null,null,null,null,true);
+        management.updateTicketType(pass.id(),clear,actor,"ADMIN");
+        assertNull(types.findByPublicId(pass.id()).orElseThrow().getEarlyPriceMinor());
+    }
+
     @Test void listingShowsOnlyPublishedEventsOfTheRequestedOrganizer() {
         Organizer a = organizer("iso-a"), b = organizer("iso-b");
         Event pub = event(a, "pub", Enums.EventStatus.PUBLISHED, 5, "Jaipur", "Music");
