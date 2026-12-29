@@ -738,4 +738,61 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         jdbc.update("update refunds set amount_minor=7999 where payment_id=? and amount_minor=8000",payment.getId());
         assertEquals("REVIEW",settlements.report(member).items().getFirst().status());
     }
+
+    @Autowired private DemandPricingService pricing;
+
+    @Test void demandPricesUseCommittedInventoryAndPreserveExistingHolds() {
+        var admin=new User();
+        admin.setEmail(UUID.randomUUID()+"@example.org");
+        admin.setPasswordHash("test-only");
+        admin.setFullName("Pricing Admin");
+        admin.setRole(Enums.UserRole.ADMIN);
+        var actor=new com.neelastack.lakhdatar.security.UserPrincipal(users.saveAndFlush(admin).getId(),admin.getEmail(),"ADMIN");
+        var outsider=new com.neelastack.lakhdatar.security.UserPrincipal(actor.userId(),actor.email(),"ORGANIZER");
+        var org=organizer("tiers");
+        var e=event(org,"concert",Enums.EventStatus.PUBLISHED,5,"Jaipur","Music");
+        var t=type(e,"Floor",10000,4);
+        var id=e.getPublicId();
+        var section=t.getPublicId();
+        var rule=new DemandPricingService.Rule(25,12000,50,15000);
+        var change=new DemandPricingService.Change(10000,null,true,rule);
+        assertThrows(ApiException.class,()->pricing.save(id,section,change,outsider));
+        assertThrows(ApiException.class,()->pricing.save(id,section,
+                new DemandPricingService.Change(10000,null,true,new DemandPricingService.Rule(80,13000,50,14000)),actor));
+        pricing.save(id,section,change,actor);
+        assertEquals("STALE_RULE",assertThrows(ApiException.class,()->pricing.save(id,section,change,actor)).code());
+        var first=groupRequest(e,t,1);
+        var held=checkout.checkout(first);
+        assertEquals(10000L,publicEvents.getBySlug(e.getSlug()).startingPriceMinor());
+        var other=checkout.checkout(groupRequest(e,t,1));
+        var payment=payments.findByProviderOrderId(other.providerOrderId()).orElseThrow();
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(payment.getId(),
+                new PaymentGatewayProvider.ProviderPayment("test-"+UUID.randomUUID(),other.providerOrderId(),
+                        10000L,"INR","captured",null,0,null,true)).status());
+        assertEquals(12000L,publicEvents.getBySlug(e.getSlug()).startingPriceMinor());
+        var filter=new PublicEventService.Filter(null,null,null,org.getSlug(),null,null,null,12000L,12000L);
+        assertEquals(12000L,publicEvents.list(filter,0,10).items().getFirst().startingPriceMinor());
+        assertEquals("PRICE_CHANGED",assertThrows(ApiException.class,()->checkout.checkout(groupRequest(e,t,1))).code());
+        assertEquals(1,types.findById(t.getId()).orElseThrow().getReservedQuantity());
+        assertEquals(held.orderNumber(),checkout.checkout(first).orderNumber());
+        var original=payments.findByProviderOrderId(held.providerOrderId()).orElseThrow();
+        assertEquals("FULFILLED",checkout.reconcileCapturedPayment(original.getId(),
+                new PaymentGatewayProvider.ProviderPayment("test-"+UUID.randomUUID(),held.providerOrderId(),
+                        10000L,"INR","captured",null,0,null,true)).status());
+        assertEquals(0,publicEvents.list(filter,0,10).total());
+        var report=pricing.read(id,section,actor);
+        assertEquals(15000L,report.currentMinor());
+        assertEquals(3,report.history().size());
+        assertEquals("INVENTORY",report.history().getFirst().reason());
+        assertEquals(20000L,report.sales().getFirst().revenueMinor());
+        management.setOffer(id,new EventOffer("SAVE10",10,0,Instant.now().plusSeconds(3600)),actor.userId(),"ADMIN");
+        assertEquals(13500L,checkout.quoteOffer(id,"SAVE10",first.items(),UUID.randomUUID().toString()).payableMinor());
+        jdbc.update("update ticket_types set early_price_minor=8000,early_ends_at=now()+interval '1 hour' where id=?",t.getId());
+        var pass=publicEvents.getBySlug(e.getSlug()).ticketTypes().getFirst();
+        assertEquals(8000L,pass.priceMinorUnits());
+        assertEquals(15000L,pass.regularPriceMinor());
+        pricing.save(id,section,new DemandPricingService.Change(10000,rule,false,null),actor);
+        assertEquals("DISABLED",pricing.read(id,section,actor).history().getFirst().reason());
+        assertEquals(10000L,publicEvents.getBySlug(e.getSlug()).ticketTypes().getFirst().regularPriceMinor());
+    }
 }

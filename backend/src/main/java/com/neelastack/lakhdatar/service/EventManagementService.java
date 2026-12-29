@@ -478,6 +478,8 @@ public class EventManagementService {
         Instant ss = Boolean.TRUE.equals(r.clearSaleStartsAt()) ? null : (r.saleStartsAt() != null ? r.saleStartsAt() : t.getSaleStartsAt());
         Instant se = Boolean.TRUE.equals(r.clearSaleEndsAt()) ? null : (r.saleEndsAt() != null ? r.saleEndsAt() : t.getSaleEndsAt());
         validateTicketType(name, price, total, min, max, ss, se, e);
+        if (t.getStepPrice()!=null && price>=t.getStepPrice())
+            throw new ApiException(HttpStatus.BAD_REQUEST,"DEMAND_FLOOR","Regular price must stay below the first demand price. Edit or disable the rule first.");
         if (t.getSeatsPerRow() != null && (total != t.getTotalQuantity() || !t.getName().equals(name.trim()) || min > total))
             throw new ApiException(HttpStatus.BAD_REQUEST, "LAYOUT_LOCKED", "Seated section names and capacity are fixed. Check the minimum quantity.");
         if (!name.trim().equals(t.getName())) checkSectionName(t, name.trim());

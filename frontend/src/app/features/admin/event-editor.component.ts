@@ -1,3 +1,4 @@
+import { DemandPanelComponent } from './demand-panel.component';
 import { seatRows } from '../../shared/seat-map.component';
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, Input, OnChanges, OnDestroy, SimpleChanges, ViewChild, inject } from '@angular/core';
@@ -15,7 +16,7 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
 @Component({
   selector: 'lk-event-editor',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink, ArtistPanelComponent, EventTeamPanelComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, DemandPanelComponent, ArtistPanelComponent, EventTeamPanelComponent],
   template: `
     <a class="back" routerLink="/admin/events">← All events</a>
     <section class="editor" id="event-editor" *ngIf="event">
@@ -207,6 +208,7 @@ import { EventTeamPanelComponent } from './event-team-panel.component';
       </form>
     </section>
 
+    <lk-demand-panel *ngIf="event && event.ticketTypes.length" [event]="event" [locked]="eventEditsLocked" />
     <lk-artist-panel *ngIf="event" [eventId]="event.id" [locked]="eventEditsLocked" />
     <lk-event-team-panel class="team-panel" *ngIf="event && event.organizerSlug" [eventId]="event.id" [organizerSlug]="event.organizerSlug" />
 

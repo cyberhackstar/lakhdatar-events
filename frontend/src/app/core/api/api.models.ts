@@ -5,6 +5,7 @@ export interface GroupPlan { invite: string; slug: string; ticketTypeId: string;
 export interface CartLine { group?: GroupShare; ticketTypeId: string; quantity: number; seats?: string[]; }
 
 export interface TicketTypeView {
+  demandCapMinor?: number;
   regularPriceMinor?: number;
   earlyEndsAt?: string;
   seatsPerRow?: number;
@@ -333,3 +334,10 @@ export interface Settlement {
   reference:string|null; recordedAt:string|null;
 }
 export interface SettlementReport { canManage:boolean; items:Settlement[] }
+
+export interface DemandRule { stepAt:number; stepPrice:number; capAt:number; capPrice:number }
+export interface DemandDashboard {
+  baseMinor:number; currentMinor:number; sold:number; capacity:number; rule:DemandRule|null;
+  history:{changedAt:string; reason:string; sold:number; capacity:number; priceMinor:number; baseMinor:number; rule:DemandRule|null}[];
+  sales:{unitMinor:number; quantity:number; revenueMinor:number}[];
+}
