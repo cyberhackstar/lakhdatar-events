@@ -119,7 +119,7 @@ export class DemandPanelComponent implements OnChanges,OnDestroy {
     const {id}=this.event;
     const section=this.section;
     let saved=false;
-    const write=rule===undefined ? of(null) : this.api.saveDemandPricing(id,section,old!,rule);
+    const write=rule===undefined ? of<void>(undefined) : this.api.saveDemandPricing(id,section,old!,rule);
     this.pending=write.pipe(switchMap(()=>{
       saved=rule!==undefined;
       return this.api.demandPricing(id,section);
