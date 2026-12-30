@@ -142,7 +142,8 @@ async function payWithTestBank(page, setStep, returned, failAttempt = false) {
           const describeStatus = async () => {
             // Only report fixed UI vocabulary. Do not export text, identifiers or values.
             const vocabulary = ['select','choose','transaction','response','payment','status','simulate',
-              'simulation','success','successful','pending','failed','failure','result','outcome','scenario','submit'];
+              'error','code','reason','insufficient','funds','balance','bank','decline','declined',
+              'invalid','otp','user','dropped','cancelled','simulation','success','successful','pending','failed','failure','result','outcome','scenario','submit'];
             const controls = await candidate.locator('label, [role=option], [role=combobox], div, span, li, p, button')
               .evaluateAll((nodes, terms) => nodes.filter(n => n.getClientRects().length && n.innerText?.length < 65)
                 .map(n => [n.tagName, ...n.innerText.toLowerCase().split(/[^a-z]+/).filter(t => terms.includes(t))])
@@ -175,6 +176,30 @@ async function payWithTestBank(page, setStep, returned, failAttempt = false) {
               await setStep(failAttempt ? 'select_test_bank_failure' : 'select_test_bank_success');
               await outcome.click({ timeout: 4000 });
             }
+          }
+          if (failAttempt && await button.isDisabled()) {
+            await setStep('select_simulated_decline_reason');
+            if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
+            await describeStatus();
+            const reason = /insufficient[ _-]*(?:funds|balance)|bank[ _-]*declined|declined by (?:the )?bank|invalid[ _-]*otp/i;
+            const select = candidate.locator('select:visible').filter({has: candidate.locator('option', {hasText: reason})});
+            if (await select.count() === 1) {
+              const label = await select.locator('option', {hasText: reason}).first().innerText();
+              await select.selectOption({label: label.trim()});
+            } else {
+              const menu = candidate.getByText(/^(?:please )?(?:select|choose)\b.{0,36}(?:error|reason|failure|code|scenario)/i)
+                .or(candidate.locator('[role="combobox"]:visible, [aria-haspopup="listbox"]:visible'))
+                .filter({visible:true});
+              if (await menu.count() === 1) await menu.click({timeout: 4000});
+              const choice = candidate.getByText(reason).filter({visible:true}).first();
+              if (await choice.isVisible()) await choice.click({timeout:4000});
+              else if (await menu.count() === 1) {
+                const option = candidate.locator('[role="option"]:visible, [role="listbox"] li:visible')
+                  .filter({ hasNotText: /success|pending|dropped/i }).first();
+                if (await option.isVisible()) await option.click({timeout:4000});
+              }
+            }
+            await describeStatus();
           }
           await setStep('submit_test_bank_confirmation');
           try {
