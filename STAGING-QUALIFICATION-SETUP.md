@@ -69,3 +69,7 @@ npm run selftest
 ```
 
 This runs an in-process mock API on loopback; it does not call staging or production. The self-test covers server payment-mode preflight contracts, provider selection without gateway keys in the E2E secret, runtime-generated MFA, credential sourcing, QR token plumbing, password rotation, verified fixture teardown, retry policy, and cleanup failures. The real staging preflight is backed by server configuration checks, not by values in this secret. For local end-to-end browser tests, set `E2E_ENV=local` and use a `127.0.0.1`/`localhost` URL only.
+
+### Concurrent scanner check
+
+The full staging browser run reserves one disposable ticket for customer access and four for scanning. It sends three requests per QR concurrently on the assigned staff account, checks one admission per ticket, then replays every code. The attendance API must show four admissions at the assigned gate and no offline conflicts. The GATE_RACE log records counts and total burst duration only. Use the separate checkin.js load scenario for the 500 ms p95 target. Burst duration measures the entire group of requests.
