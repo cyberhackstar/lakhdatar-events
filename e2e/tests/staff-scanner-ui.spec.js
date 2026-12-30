@@ -15,15 +15,14 @@ test.describe('staff scanner browser qualification', () => {
 
     await page.goto(`/staff/events/${encodeURIComponent(eventId)}/scanner?gate=Main%20Gate&eventName=Enterprise%20E2E`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.scanner')).toBeVisible();
-    await expect(page.locator('.online, .offline-banner')).toBeVisible();
-    await expect(page.locator('footer')).toContainText('Server-authoritative validation');
+    await expect(page.locator('.online')).toBeVisible();
+    await expect(page.locator('.scanner footer span')).toHaveText(['Gate Main Gate', 'Live validation']);
     await expect(page.locator('#qr-reader:visible, .state-card:visible').first()).toBeVisible();
 
-    const cameraFallback = page.getByRole('button', { name: /manual entry/i });
-    if (await cameraFallback.isVisible().catch(() => false)) {
-      await cameraFallback.click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await expect(page.getByRole('dialog', { name: 'Enter ticket code' }).getByRole('textbox', { name: 'Ticket code' })).toHaveAttribute('maxlength', '512');
-    }
+    const manual = page.getByRole('button', { name: /^(manual entry|enter ticket code manually)$/i });
+    await manual.click();
+    const dialog = page.getByRole('dialog', { name: 'Enter ticket code' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Ticket code' })).toHaveAttribute('maxlength', '512');
   });
 });
