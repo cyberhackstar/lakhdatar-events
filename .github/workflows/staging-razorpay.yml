@@ -25,6 +25,7 @@ jobs:
           cache: npm
           cache-dependency-path: e2e/package-lock.json
       - name: Inspect an existing staging refund
+        id: inspect
         if: inputs.inspect_run != ''
         working-directory: e2e
         env:
@@ -33,6 +34,27 @@ jobs:
           E2E_STAGING_PROVISIONING_CONFIG: ${{ secrets.E2E_STAGING_PROVISIONING_CONFIG }}
           INSPECT_RUN: ${{ inputs.inspect_run }}
         run: node support/inspect-razorpay.js
+      - name: Classify an incomplete matched refund on the staging host
+        if: failure() && inputs.inspect_run != '' && steps.inspect.outputs.matched == 'true'
+        timeout-minutes: 2
+        env:
+          INSPECT_RUN: ${{ inputs.inspect_run }}
+          STAGING_DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          STAGING_DEPLOY_SSH_KEY: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
+          STAGING_DEPLOY_KNOWN_HOSTS: ${{ secrets.STAGING_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$INSPECT_RUN" =~ ^[1-9][0-9]{0,18}-[1-9][0-9]{0,5}$ ]]
+          [[ "$STAGING_DEPLOY_HOST" =~ ^(ubuntu@)?[a-zA-Z0-9][a-zA-Z0-9._:-]*$ ]]
+          umask 077
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s\n' "$STAGING_DEPLOY_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$STAGING_DEPLOY_KNOWN_HOSTS" > "$tmp/hosts"
+          unset STAGING_DEPLOY_SSH_KEY STAGING_DEPLOY_KNOWN_HOSTS
+          ssh -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" \
+            "ubuntu@${STAGING_DEPLOY_HOST#ubuntu@}" "python3 - $INSPECT_RUN" < infra/diagnostics/razorpay_refund.py
       - if: inputs.inspect_run == ''
         working-directory: e2e
         run: npm ci && npm run playwright -- install --with-deps chromium
