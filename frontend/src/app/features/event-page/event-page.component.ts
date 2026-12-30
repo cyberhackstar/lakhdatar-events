@@ -182,9 +182,9 @@ import { environment } from '../../../environments/environment';
                       <span class="stock" [class.sold]="!canSelect(t)">{{ ticketStateLabel(t) }}</span>
                       @if (!t.seatsPerRow && canSelect(t) && bookable(e)) {
                         <div class="qty" role="group" [attr.aria-label]="'Quantity for ' + t.name">
-                          <button type="button" (click)="decrement(t)" [disabled]="quantity(t.id) === 0" aria-label="Decrease">−</button>
+                          <button type="button" (click)="decrement(t)" [disabled]="!quantityReady() || quantity(t.id) === 0" aria-label="Decrease">−</button>
                           <output>{{ quantity(t.id) }}</output>
-                          <button type="button" (click)="increment(t)" [disabled]="quantity(t.id) >= max(t)" aria-label="Increase">+</button>
+                          <button type="button" (click)="increment(t)" [disabled]="!quantityReady() || quantity(t.id) >= max(t)" aria-label="Increase">+</button>
                         </div>
                       }
                     </div>
@@ -397,10 +397,13 @@ export class EventPageComponent implements OnInit {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
+  readonly quantityReady = signal(false);
+
   constructor() {
     const destroy = inject(DestroyRef);
     // Browser-only clock so sale windows flip without a reload. Never runs during server rendering.
     afterNextRender(() => {
+      this.quantityReady.set(true);
       const h = setInterval(() => {
         const now = Date.now();
         if (this.event()?.ticketTypes.some(t => t.earlyEndsAt)) this.refreshExpiredPrices(now);
