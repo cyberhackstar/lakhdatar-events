@@ -32,7 +32,9 @@ module.exports = async function globalSetup() {
   }
 
   const mask = (v) => { if (process.env.GITHUB_ACTIONS === 'true' && v) console.log(`::add-mask::${v}`); };
-  const { env, teardown } = await provision({ baseUrl: process.env.E2E_BASE_URL, env: process.env, mask });
+  const gateRace = process.env.E2E_ENV === 'staging' && process.env.E2E_RUN_PAYMENT_FLOW !== 'true';
+  const inputs = gateRace ? { ...process.env, E2E_FIXTURE_PROFILE: 'gate-race' } : process.env;
+  const { env, teardown } = await provision({ baseUrl: process.env.E2E_BASE_URL, env: inputs, mask });
 
   // Fixtures are a coherent generated set; do not mix them with stale per-test values.
   // Workers are forked after globalSetup, so they inherit these values.

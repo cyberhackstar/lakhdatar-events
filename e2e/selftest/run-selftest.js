@@ -60,6 +60,16 @@ async function fullFlow(api, env) {
 }
 
 (async () => {
+  await scenario('concurrent admissions and attendance reconciliation', { mfa: 'off' }, {}, async api => {
+    const { raceAdmissions } = require('../support/gate-race');
+    const env = mockAdminEnv(api, { ...cashfree, E2E_ENV: 'local', E2E_FIXTURE_PROFILE: 'gate-race' });
+    const fixture = await provision({ baseUrl: api.url, env, log: quiet });
+    try {
+      const result = await raceAdmissions(api.url, fixture.env);
+      assert.strictEqual(result.admitted, 4);
+      assert.strictEqual(result.replays, 4);
+    } finally { await fixture.teardown(); }
+  });
   await scenario('MFA off, Cashfree sandbox and disposable fixtures', { mfa: 'off' }, admin, fullFlow);
   await scenario('admin from provisioning config and Razorpay test provider', { mfa: 'off' }, {}, async (api) => {
     const config = [

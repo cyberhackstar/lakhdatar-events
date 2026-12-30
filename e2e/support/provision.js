@@ -417,8 +417,7 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
     }
     validateServerPaymentSafety(paymentSafety, provider, env.E2E_ENV === 'staging' ? 'staging' : 'local');
 
-    // 2. Find the correct organizer; an explicit slug must exist rather than silently selecting another.
-    if (env.E2E_RUN_PAYMENT_FLOW === 'true') {
+    if (env.E2E_FIXTURE_PROFILE === 'gate-race' || env.E2E_RUN_PAYMENT_FLOW === 'true') {
       log('Razorpay sandbox availability: ' + (paymentSafety.razorpayMode === 'test' ? 'test' : 'not configured'));
     }
     const orgList = (await adminCall('GET', '/api/v1/admin/organizers')).json || {};
@@ -491,9 +490,10 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
     if (!manager.token) throw new ProvisionError('Manager password rotation returned no access token');
     mask(managerInitialPassword); mask(managerFinalPassword); mask(manager.token);
 
+    const gateRace = env.E2E_FIXTURE_PROFILE === 'gate-race';
     const issued = (await api('POST', '/api/v1/admin/manager-tickets/complimentary', {
       token: manager.token,
-      body: { eventId, ticketTypeId, quantity: 2, attendeeName: 'Enterprise E2E', attendeeEmail: checkoutEmail,
+      body: { eventId, ticketTypeId, quantity: gateRace ? 5 : 2, attendeeName: 'Enterprise E2E', attendeeEmail: checkoutEmail,
         attendeePhone: '+919999999999', idempotencyKey: crypto.randomUUID() },
     })).json || {};
     const tickets = issued.tickets || [];
@@ -503,10 +503,20 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
     out.E2E_CHECKOUT_EMAIL = env.E2E_CHECKOUT_EMAIL || checkoutEmail;
     out.E2E_TICKET_ID = tickets[0].ticketId;
     secret('E2E_TICKET_TOKEN', tickets[0].accessToken);
-    const scanView = (await api('GET', `/api/v1/public/tickets/${tickets[1].ticketId}`, {
-      headers: { 'X-Ticket-Token': tickets[1].accessToken },
-    })).json || {};
-    secret('E2E_QR_TOKEN', decodeQrDataUri(scanView.qrDataUri));
+    async function qrFor(ticket) {
+      if (!isUuid(ticket?.ticketId) || !ticket.accessToken) throw new ProvisionError('Incomplete scanner fixture');
+      const view = (await api('GET', `/api/v1/public/tickets/${ticket.ticketId}`, {
+        headers: { 'X-Ticket-Token': ticket.accessToken },
+      })).json || {};
+      return decodeQrDataUri(view.qrDataUri);
+    }
+    secret('E2E_QR_TOKEN', await qrFor(tickets[1]));
+    if (gateRace) {
+      if (tickets.length !== 5) throw new ProvisionError('Expected five disposable tickets');
+      const extra = await Promise.all(tickets.slice(2).map(qrFor));
+      extra.forEach(value => mask(value));
+      secret('E2E_RACE_CODES', JSON.stringify(extra));
+    }
     out.E2E_IDEMPOTENCY_KEY = crypto.randomUUID();
     log(`Provisioning complete: ${tag} (${provider} sandbox); disposable fixture values are ready`);
     return { env: out, teardown: () => cleanup({ failOnError: true }), tag };

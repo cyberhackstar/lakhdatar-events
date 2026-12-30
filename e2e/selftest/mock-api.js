@@ -187,6 +187,13 @@ async function start({ mfa = 'off', adminEnrolled = true, failTeamRole = '', fai
       if (!ticket.qrToken) ticket.qrToken = `LK1.${ticket.ticketId}.${crypto.randomBytes(20).toString('base64url')}`;
       return send(200, { ticketId: ticket.ticketId, ticketNumber: ticket.ticketNumber, ticketPosition: ticket.ticketPosition, orderTicketCount: ticket.orderTicketCount, qrDataUri: await QRCode.toDataURL(ticket.qrToken, { errorCorrectionLevel: 'H', width: 320 }) });
     }
+    if (req.method === 'POST' && path === '/api/v1/checkin/attendance') {
+      const a = need('STAFF'); if (!a) return;
+      const event = events.get(body.eventId);
+      if (!event || event.staff.get(a.email) !== body.gate) return send(403, {});
+      const admitted = [...scans].filter(id => tickets.get(id)?.eventId === body.eventId).length;
+      return send(200, {admitted, conflicts: 0, gates: [{gate: body.gate, accepted: admitted}]});
+    }
     if (req.method === 'POST' && path === '/api/v1/checkin/scan') {
       const a = need('STAFF'); if (!a) return;
       const event = events.get(body.eventId);

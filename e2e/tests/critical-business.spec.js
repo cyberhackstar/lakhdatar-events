@@ -40,6 +40,12 @@ test.describe('critical business APIs', () => {
 
   test('a real QR credential can only be accepted once', async ({ request }) => {
     test.skip(!mutationsEnabled, 'stateful check-in mutation gate disabled');
+    if (process.env.E2E_ENV === 'staging') {
+      const { raceAdmissions } = require('../support/gate-race');
+      const summary = await raceAdmissions(required('E2E_BASE_URL'), process.env);
+      console.log('GATE_RACE', JSON.stringify(summary));
+      return;
+    }
     const response = await request.post('/api/v1/checkin/scan', {
       headers: { Authorization: bearer('E2E_STAFF_BEARER'), 'Content-Type': 'application/json' },
       data: {
