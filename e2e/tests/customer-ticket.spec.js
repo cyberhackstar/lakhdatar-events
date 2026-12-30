@@ -35,5 +35,17 @@ test.describe('customer ticket access', () => {
     await page.waitForLoadState('networkidle');
     expect(page.url()).not.toContain('?access=');
     expect(page.url()).not.toContain('#access=');
+    if (process.env.E2E_ENV === 'staging') {
+      const enlarge = page.getByRole('button', { name: 'Enlarge entry QR code' });
+      await expect(page.locator('article time')).toHaveText(/\d+:\d{2}/);
+      await expect(page.getByRole('button', { name: 'Save as PDF' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Get directions' })).toBeVisible();
+      await enlarge.click();
+      const dialog = page.getByRole('dialog', { name: 'Gate pass' });
+      await expect(dialog).toBeVisible();
+      await expect.poll(() => dialog.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expect(dialog).toBeHidden();
+    }
   });
 });

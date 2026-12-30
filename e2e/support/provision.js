@@ -225,7 +225,7 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
     if (value) mask(value);
   }
   assertSafeTarget(baseUrl, env, creds.file);
-  const provider = paymentProvider(creds.file, env);
+  let provider = paymentProvider(creds.file, env);
   const client = makeClient(baseUrl, log);
   const { api } = client;
   const runId = (env.GITHUB_RUN_ID
@@ -415,6 +415,10 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
       }
       throw error;
     }
+    // Exercise Razorpay only on the disposable scanner event. The dedicated
+    // Cashfree checkout and load suites continue to use their configured gateway.
+    if (env.E2E_FIXTURE_PROFILE === 'gate-race' && env.E2E_RUN_PAYMENT_FLOW !== 'true'
+        && paymentSafety.razorpayMode === 'test') provider = 'RAZORPAY';
     validateServerPaymentSafety(paymentSafety, provider, env.E2E_ENV === 'staging' ? 'staging' : 'local');
 
     if (env.E2E_FIXTURE_PROFILE === 'gate-race' || env.E2E_RUN_PAYMENT_FLOW === 'true') {
@@ -451,6 +455,7 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
     if (!isUuid(eventId)) throw new ProvisionError('Event creation response did not contain a valid event ID');
     out.E2E_EVENT_ID = eventId;
     out.E2E_EVENT_SLUG = tag;
+    out.E2E_FIXTURE_PROVIDER = provider;
 
     const view = (await adminCall('GET', `/api/v1/admin/events/${eventId}`)).json || {};
     const ticketTypes = view.ticketTypes || view.tickets || [];
