@@ -131,19 +131,49 @@ async function payWithTestBank(page, setStep, returned) {
           if (candidate.isClosed() || returned(new URL(page.url()))
               || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com'
               || !await input.isVisible()) continue;
-          const success = candidate.getByText(/^success(?:ful)?$/i).filter({ visible: true });
-          const chooser = candidate.locator('[role="combobox"]:visible').or(
-            candidate.getByText(/^(?:select|choose)(?: a| the)?(?: transaction| payment| simulation| response)? (?:status|response|outcome)$/i)
+          const success = candidate.getByText(/^\s*(?:(?:payment|transaction|simulate)\s+)?success(?:ful)?(?:\s+payment)?\s*$/i)
+            .filter({ visible: true });
+          const chooser = candidate.locator('[role="combobox"]:visible, [aria-haspopup="listbox"]:visible').or(
+            candidate.getByText(/^(?:please\s+)?(?:select|choose)\b[\s\w-]{0,42}\b(?:status|response|outcome|result|scenario)\b[\s\w.*:-]{0,20}$/i)
           ).filter({ visible: true });
-          if (await success.count() === 0 && await chooser.count() === 1) {
-            await setStep('open_test_bank_outcomes');
-            await chooser.click({ timeout: 4000 });
-          }
-          if (await success.first().isVisible() || await button.isDisabled()) {
-            await setStep('select_test_bank_success');
-            await success.first().waitFor({ state: 'visible', timeout: 5000 });
-            if (await success.count() !== 1 || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
-            await success.click({ timeout: 4000 });
+          const statusLabel = candidate.locator('label:visible').filter({ hasText: /status|response|outcome|scenario/i });
+          const native = candidate.locator('select:visible').filter({ has: candidate.locator('option').filter({hasText: /^success$/i}) });
+          const describeStatus = async () => {
+            // Only report fixed UI vocabulary. Do not export text, identifiers or values.
+            const vocabulary = ['select','choose','transaction','response','payment','status','simulate',
+              'simulation','success','successful','pending','failed','failure','result','outcome','scenario','submit'];
+            const controls = await candidate.locator('label, [role=option], [role=combobox], div, span, li, p, button')
+              .evaluateAll((nodes, terms) => nodes.filter(n => n.getClientRects().length && n.innerText?.length < 65)
+                .map(n => [n.tagName, ...n.innerText.toLowerCase().split(/[^a-z]+/).filter(t => terms.includes(t))])
+                .filter(entry => entry.length > 1).slice(0, 25), vocabulary);
+            console.log('[payment-qualification] SIMULATOR_CONTROLS', JSON.stringify(controls));
+          };
+          if (await native.count() === 1) {
+            await setStep('choose_native_test_bank_result');
+            await native.selectOption({ label: (await native.locator('option').filter({hasText: /^success$/i}).innerText()).trim() });
+          } else {
+            if (await success.count() === 0 && await button.isDisabled()) {
+              await describeStatus();
+              if (await chooser.count()) {
+                await setStep('open_test_bank_outcomes');
+                await chooser.last().click({ timeout: 4000 });
+              } else if (await statusLabel.count() === 1) {
+                await setStep('open_test_bank_status_label');
+                await statusLabel.click({ timeout: 4000 });
+              }
+            }
+            if (await success.first().isVisible() || await button.isDisabled()) {
+              await setStep('locate_test_bank_success');
+              try {
+                await success.first().waitFor({ state: 'visible', timeout: 5000 });
+              } catch {
+                await describeStatus();
+                throw new QualificationError('TEST Bank has no selectable success outcome.');
+              }
+              if (await success.count() !== 1 || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
+              await setStep('select_test_bank_success');
+              await success.click({ timeout: 4000 });
+            }
           }
           await setStep('submit_test_bank_confirmation');
           try {
