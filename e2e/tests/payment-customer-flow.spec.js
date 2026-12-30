@@ -312,32 +312,8 @@ async function cashfreeCheckoutDiagnostics(page) {
   return { pageHost: safeDiagnosticValue(pageHost), frameCount: page.frames().length, frames: frameReports };
 }
 
-async function mailSlurpRequest(apiKey, method, resource, body, timeoutMs = 30000) {
-  let response;
-  try {
-    response = await fetch('https://api.mailslurp.com' + resource, {
-      method,
-      headers: {
-        'x-api-key': apiKey,
-        Accept: 'application/json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
-    throw new QualificationError('Mail inbox service was unreachable or timed out.');
-  }
-  if (!response.ok) {
-    // Never echo response bodies or request headers; they can contain mailbox identifiers.
-    throw new QualificationError('Mail inbox service returned HTTP ' + response.status + '.');
-  }
-  if (response.status === 204) return {};
-  try {
-    return await response.json();
-  } catch {
-    throw new QualificationError('Mail inbox service returned an invalid response.');
-  }
+function mailSlurpRequest(apiKey, method, resource, body, timeoutMs) {
+  return require('../support/test-inbox').mailSlurpRequest(apiKey, method, resource, body, timeoutMs, QualificationError);
 }
 
 test.describe('automated staging customer payment qualification', () => {

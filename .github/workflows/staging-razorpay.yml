@@ -1,0 +1,35 @@
+name: Staging Razorpay Payment Flow
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: neelastack-staging-qualification
+  cancel-in-progress: false
+jobs:
+  sandbox:
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - working-directory: e2e
+        run: npm ci && npm run playwright -- install --with-deps chromium
+      - name: Verify a disposable Razorpay test checkout
+        working-directory: e2e
+        env:
+          CI: "true"
+          E2E_ENV: staging
+          E2E_BASE_URL: https://staging-events.neelastack.com
+          E2E_RUN_MUTATIONS: "true"
+          E2E_RAZORPAY_FLOW: "true"
+          DEFAULT_PAYMENT_PROVIDER: RAZORPAY
+          E2E_FIXTURE_TAG_PREFIX: rzptest
+          E2E_MAILSLURP_API_KEY: ${{ secrets.MAILSLURP_API_KEY }}
+          E2E_STAGING_PROVISIONING_CONFIG: ${{ secrets.E2E_STAGING_PROVISIONING_CONFIG }}
+        run: npm test -- tests/razorpay.spec.js --project=chromium --workers=1 --retries=0 --reporter=line
