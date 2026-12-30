@@ -112,8 +112,14 @@ async function payWithTestBank(page, setStep, returned) {
           if (!hint || await submit.count() !== 1) return false;
           await setStep('confirm_test_bank_hint');
           if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
-          await field.fill(hint[1]);
-          await submit.click({ timeout: 5000 });
+          // Exercise the simulator's keyboard validation and wait for the
+          // original checkout page to return independently of popup navigation.
+          await field.fill('');
+          await field.pressSequentially(hint[1], { delay: 60 });
+          if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
+          await setStep('submit_test_bank_confirmation');
+          await submit.click({ timeout: 15000, noWaitAfter: true });
+          await setStep('await_test_bank_result');
           simulationSubmitted = true;
           continue;
         }
