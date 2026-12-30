@@ -63,3 +63,11 @@ run_remote_check() {
 }
 run_with_expiry_retry run_remote_check
 echo 'LOADTEST_REMOTE_DATABASE_INVARIANTS_PASSED'
+
+# Keep logs on the staging host. This diagnostic cannot override an invariant
+# or latency failure. An unavailable sample must never be interpreted as zero ms.
+if [[ "${SCAN_TIMINGS:-false}" == true ]]; then
+  ssh -i "$TMP_DIR/id_ed25519" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$TMP_DIR/known_hosts" \
+    "$SSH_TARGET" "python3 - $LOADTEST_EVENT_ID" < "$SCRIPT_DIR/scan-timings.py" || echo 'Scanner timing report unavailable'
+fi

@@ -136,6 +136,7 @@ async function main() {
       // k6 exits on a threshold failure. The verifier gets only pinned SSH material and the UUID.
       if (!receivedSignal) {
         const verifyEnv = {
+          SCAN_TIMINGS: ['checkin.js', 'suite', 'enterprise-gate'].includes(requested) ? 'true' : 'false',
           PATH: process.env.PATH || '',
           HOME: process.env.HOME || '',
           LANG: process.env.LANG || 'C.UTF-8',

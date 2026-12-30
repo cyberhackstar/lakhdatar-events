@@ -57,7 +57,8 @@ export default function () {
   const index = exec.scenario.iterationInTest % TOKENS.length;
   const token = TOKENS[index];
   const res = http.post(`${BASE_URL}/api/v1/checkin/scan`, JSON.stringify({ eventId: EVENT_ID, gate: GATE, qrToken: token }), {
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${STAFF_BEARER}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${STAFF_BEARER}`,
+      'X-Correlation-ID': `scan-${EVENT_ID}-${exec.scenario.iterationInTest}` },
     tags: { endpoint: 'checkin' }
   });
   let result;
