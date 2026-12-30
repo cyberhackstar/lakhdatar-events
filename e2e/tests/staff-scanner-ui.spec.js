@@ -17,10 +17,20 @@ test.describe('staff scanner browser qualification', () => {
     await expect(page.locator('.scanner')).toBeVisible();
     await expect(page.locator('.online')).toBeVisible();
     await expect(page.locator('.scanner footer span')).toHaveText(['Gate Main Gate', 'Live validation']);
-    await expect(page.locator('#qr-reader:visible, .state-card:visible').first()).toBeVisible();
+    // The camera card is visible during startup, then hidden in place on denial.
+    // Wait for a live frame or the fallback before choosing the active button.
+    const fallback = page.getByRole('heading', { name: 'Camera unavailable' });
+    const video = page.locator('#qr-reader video');
+    await expect.poll(async () =>
+      await fallback.isVisible() || await video.evaluateAll(elements =>
+        elements.some(v => !v.paused && v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+      ), { timeout: 15_000, message: 'Camera should stream or offer manual entry' }
+    ).toBe(true);
 
-    const manual = page.getByRole('button', { name: /^(manual entry|enter ticket code manually)$/i });
-    await manual.click();
+    await page.getByRole('button', {
+      name: await fallback.isVisible() ? 'Manual entry' : 'Enter ticket code manually',
+      exact: true,
+    }).click();
     const dialog = page.getByRole('dialog', { name: 'Enter ticket code' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('textbox', { name: 'Ticket code' })).toHaveAttribute('maxlength', '512');
