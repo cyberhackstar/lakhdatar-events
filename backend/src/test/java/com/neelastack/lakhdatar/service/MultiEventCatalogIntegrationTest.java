@@ -895,13 +895,78 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         admin.setPasswordHash("test-only");
         admin.setRole(Enums.UserRole.ADMIN);
         var uid = users.saveAndFlush(admin).getId();
+        String credential = qr.credentialFor(passes.getFirst().getPublicId());
+        var other = event(organizer("wronggate"), "other", Enums.EventStatus.PUBLISHED, 0, "Jaipur", "Music");
+        var wrong = scanner.scan(new CheckInService.ScanRequest(credential, other.getPublicId(), uid,
+                "ADMIN", "North", UUID.randomUUID().toString()));
+        var invalid = scanner.scan(new CheckInService.ScanRequest(credential + "x", e.getPublicId(), uid,
+                "ADMIN", "North", UUID.randomUUID().toString()));
+        assertEquals(Enums.CheckInResult.WRONG_EVENT, wrong.result());
+        assertEquals(Enums.CheckInResult.INVALID, invalid.result());
+        for (var result : List.of(wrong, invalid)) {
+            assertNull(result.ticket());
+            assertNull(result.ticketType());
+            assertNull(result.issuedByName());
+            assertNull(result.ticketSource());
+            assertEquals(0, result.ticketPosition());
+            assertEquals(0, result.orderTicketCount());
+        }
         for (int i = 0; i < passes.size(); i++) {
             var scan = scanner.scan(new CheckInService.ScanRequest(qr.credentialFor(passes.get(i).getPublicId()),
                     e.getPublicId(), uid, "ADMIN", "North", UUID.randomUUID().toString()));
             assertEquals(Enums.CheckInResult.REFUNDED, scan.result());
+            assertEquals("Floor", scan.ticketType());
             assertEquals(3, scan.orderTicketCount());
             assertEquals(i + 1, scan.ticketPosition());
         }
         assertEquals(0, tickets.countByEventIdAndStatus(e.getId(), Enums.TicketStatus.CHECKED_IN));
+    }
+
+    @Test void cashfreeRequiresPhoneBeforeHoldingInventory() {
+        var e = event(organizer("phone"), "music", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
+        e.setPaymentProvider(Enums.PaymentProvider.CASHFREE);
+        events.saveAndFlush(e);
+        var t = type(e, "Floor", 10000, 1);
+        var sample = groupRequest(e, t, 1);
+        var request = new OrderService.CheckoutRequest(e.getPublicId(), sample.customerName(), sample.customerEmail(),
+                null, sample.idempotencyKey(), sample.items(), "phone-test", null, 10000L);
+        assertEquals("INVALID_CUSTOMER_PHONE", assertThrows(ApiException.class, () -> checkout.checkout(request)).code());
+        assertTrue(orders.findByIdempotencyKey(sample.idempotencyKey()).isEmpty());
+        assertEquals(0, types.findById(t.getId()).orElseThrow().getReservedQuantity());
+    }
+
+    @Autowired private DistributedLockService paymentLocks;
+
+    @Test void failedRetryPreservesSessionAndFourConcurrentRetriesReuseTheOrder() throws Exception {
+        var e = event(organizer("retry"), "music", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
+        var t = type(e, "Floor", 10000, 2);
+        var request = groupRequest(e, t, 1);
+        var initial = checkout.checkout(request);
+        var order = orders.findByIdempotencyKey(request.idempotencyKey()).orElseThrow();
+        try (var lock = paymentLocks.tryAcquire("payment-order:" + order.getId(), java.time.Duration.ofSeconds(10))) {
+            assertTrue(lock.acquired());
+            assertEquals("CHECKOUT_BUSY", assertThrows(ApiException.class, () -> checkout.checkout(request)).code());
+            assertEquals(order.getCheckoutSessionHash(), orders.findById(order.getId()).orElseThrow().getCheckoutSessionHash());
+        }
+        // Use a separate customer so the intentional contention above does not consume this burst's quota.
+        var buyer = groupRequest(e, t, 1);
+        var seed = checkout.checkout(buyer);
+        var start = new java.util.concurrent.CyclicBarrier(4);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var retries = new java.util.ArrayList<java.util.concurrent.Future<OrderService.CheckoutResponse>>();
+            for (int i = 0; i < 4; i++) {
+                retries.add(pool.submit(() -> {
+                    start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    return checkout.checkout(buyer);
+                }));
+            }
+            for (var future : retries) {
+                var result = future.get(15, java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals(seed.orderPublicId(), result.orderPublicId());
+                assertEquals(seed.providerOrderId(), result.providerOrderId());
+            }
+        }
+        assertNotEquals(initial.orderPublicId(), seed.orderPublicId());
+        assertEquals(2, types.findById(t.getId()).orElseThrow().getReservedQuantity());
     }
 }

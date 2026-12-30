@@ -64,9 +64,9 @@ declare global {
               <small *ngIf="isInvalid('customerEmail')">Enter a valid email address.</small>
             </div>
             <div class="field">
-              <label for="customerPhone">Phone <span>optional</span></label>
-              <input id="customerPhone" formControlName="customerPhone" placeholder="9876543210" inputmode="tel" autocomplete="tel" maxlength="10" pattern="[6-9][0-9]{9}" [class.invalid]="isInvalid('customerPhone')" />
-              <small *ngIf="isInvalid('customerPhone')">Enter a valid 10-digit Indian mobile number, or leave it blank.</small>
+              <label for="customerPhone">Phone <span>{{ e.paymentProvider === 'CASHFREE' ? 'required for Cashfree' : 'optional' }}</span></label>
+              <input id="customerPhone" [required]="e.paymentProvider === 'CASHFREE'" formControlName="customerPhone" placeholder="9876543210" inputmode="tel" autocomplete="tel" maxlength="10" pattern="[6-9][0-9]{9}" [class.invalid]="isInvalid('customerPhone')" />
+              <small *ngIf="isInvalid('customerPhone')">Enter a valid 10-digit Indian mobile number.</small>
             </div>
             <label class="consent">
               <input type="checkbox" formControlName="accepted" />

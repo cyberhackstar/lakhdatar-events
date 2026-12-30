@@ -67,8 +67,8 @@ class PaymentWebhookReleaseContractTest {
     @Test
     void failedCredentialAndWrongEventScansDoNotExposeTicketDetails() throws Exception {
         String source = Files.readString(Path.of("src/main/java/com/neelastack/lakhdatar/service/CheckInService.java"));
-        assertTrue(source.contains("record(Enums.CheckInResult.INVALID, \"Invalid ticket credential\", t, r, e.getId(), 0, 0, false)"));
-        assertTrue(source.contains("record(Enums.CheckInResult.WRONG_EVENT, \"Ticket belongs to a different event\", t, r, e.getId(), 0, 0, false)"));
+        assertTrue(source.contains("record(Enums.CheckInResult.INVALID, \"Invalid ticket credential\", t, r, e.getId(), false)"));
+        assertTrue(source.contains("record(Enums.CheckInResult.WRONG_EVENT, \"Ticket belongs to a different event\", t, r, e.getId(), false)"));
     }
     @org.junit.jupiter.api.Test
     void staleWebhookRetryTimestampIsExplicitlyBoundAsPostgresTimestampWithTimeZone() throws Exception {
