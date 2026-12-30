@@ -1,5 +1,11 @@
 name: Staging Razorpay Payment Flow
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      inspect_run:
+        description: 'Read only, prior run ID-attempt (leave blank for a new sandbox checkout)'
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -18,9 +24,20 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: e2e/package-lock.json
-      - working-directory: e2e
+      - name: Inspect an existing staging refund
+        if: inputs.inspect_run != ''
+        working-directory: e2e
+        env:
+          E2E_ENV: staging
+          E2E_BASE_URL: https://staging-events.neelastack.com
+          E2E_STAGING_PROVISIONING_CONFIG: ${{ secrets.E2E_STAGING_PROVISIONING_CONFIG }}
+          INSPECT_RUN: ${{ inputs.inspect_run }}
+        run: node support/inspect-razorpay.js
+      - if: inputs.inspect_run == ''
+        working-directory: e2e
         run: npm ci && npm run playwright -- install --with-deps chromium
       - name: Verify a disposable Razorpay test checkout
+        if: inputs.inspect_run == ''
         working-directory: e2e
         env:
           CI: "true"
