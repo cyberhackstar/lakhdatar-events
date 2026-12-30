@@ -1,3 +1,4 @@
+import { razorpayContact } from './razorpay-contact';
 import type { CartLine, OfferQuote } from '../../core/api/api.models';
 import { CommonModule, DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject } from '@angular/core';
@@ -339,7 +340,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
           description: this.event?.name || 'Event ticket', order_id: response.providerOrderId,
           handler: (result: any) => this.verifyPayment(result),
           modal: { ondismiss: () => { this.paymentModalOpen = false; this.paymentState = 'idle'; } },
-          prefill: { name: this.form.controls.customerName.value.trim(), email: this.form.controls.customerEmail.value.trim(), contact: this.form.controls.customerPhone.value.trim() },
+          prefill: { name: this.form.controls.customerName.value.trim(), email: this.form.controls.customerEmail.value.trim(), ...razorpayContact(this.form.controls.customerPhone.value) },
           theme: { color: '#17121a' }
         });
         razorpay.open();
