@@ -81,8 +81,8 @@ public class ReconciliationJob {
                 PageRequest.of(0, Math.max(1, batchSize)));
         int failed = processCandidates(candidates, "recent");
 
-        var refundCandidates = payments.findTop100ByStatusInAndCreatedAtBeforeOrderByCreatedAtAsc(
-                List.of(Enums.PaymentStatus.REFUND_PENDING), cutoff);
+        // Active requests have their own recovery schedule. Manual holds require an operator.
+        var refundCandidates = payments.findUnqueuedPendingRefunds(cutoff);
         int refundFailed = 0;
         for (Payment payment : refundCandidates) {
             try {

@@ -14,6 +14,8 @@ SELECT json_build_object(
     'attempts', r.attempt_count, 'manual', r.manual_review_required,
     'linked', r.provider_refund_id IS NOT NULL, 'receipt', r.provider_receipt IS NOT NULL,
     'due', r.next_attempt_at <= now(), 'error', r.last_error,
+    'retryInSeconds', CASE WHEN r.status IN ('REQUESTED','PROCESSING') AND NOT r.manual_review_required
+        THEN greatest(0, ceil(extract(epoch from r.next_attempt_at - now()))) END,
     'events', (SELECT count(*) FROM payment_webhook_events w
                WHERE w.provider = 'RAZORPAY' AND w.event_type LIKE 'refund.%'
                  AND w.received_at >= o.created_at
@@ -30,6 +32,7 @@ ROLLBACK;
 """
 
 ERRORS = (
+    ('razorpay refund requires review', 'provider_rejected'),
     ('payment provider is temporarily unavailable', 'provider_unavailable'),
     ('razorpay refund response', 'invalid_response'),
     ('razorpay resource was not found', 'missing_resource'),
@@ -51,6 +54,7 @@ def summarize(row, lines):
                     'other' if error else 'none')
     report = {k: row[k] for k in ('attempts', 'manual', 'linked', 'receipt', 'due', 'events')}
     report['error'] = category
+    report['retryInSeconds'] = row.get('retryInSeconds')
     paths = {
         f"/payments/{row['payment']}/refund": 'submit',
         f"/payments/{row['payment']}/refunds": 'history',

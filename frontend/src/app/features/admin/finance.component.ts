@@ -28,7 +28,7 @@ import { ADMIN_UI_STYLES } from './admin.styles';
     <section class="card">
       <div class="section-head"><div><h2>Refunds</h2><p>Searchable, paginated refund operations with server-side organization scope.</p></div></div>
       <div class="toolbar"><input [(ngModel)]="query" (keyup.enter)="applyFilters()" placeholder="Search order, customer, refund id or event"/><select [(ngModel)]="status" (change)="applyFilters()"><option value="">All statuses</option><option value="REQUESTED">Requested</option><option value="PROCESSING">Processing</option><option value="COMPLETED">Completed</option><option value="FAILED">Failed</option></select><button class="a-btn sm" type="button" (click)="applyFilters()">Search</button></div>
-      <div class="table-wrap"><table><thead><tr><th>Refund</th><th>Order</th><th>Customer</th><th>Event</th><th>Amount</th><th>Status</th><th>Provider</th><th>Created</th></tr></thead><tbody><tr *ngFor="let r of refunds()?.items"><td><strong>{{r.refundId}}</strong><small>{{r.paymentId}}</small></td><td>{{r.orderNumber}}</td><td>{{r.customerName || 'Guest'}}</td><td>{{r.eventName}}</td><td>₹{{(-r.amountMinor)/100 | number:'1.2-2'}}</td><td>{{r.status}}</td><td>{{r.providerStatus || '—'}}</td><td>{{r.createdAt|date:'d MMM yyyy, h:mm a'}}</td></tr><tr *ngIf="!(refunds()?.items?.length)"><td colspan="8" class="empty">No refunds match this search.</td></tr></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Refund</th><th>Order</th><th>Customer</th><th>Event</th><th>Amount</th><th>Status</th><th>Provider</th><th>Created</th></tr></thead><tbody><tr *ngFor="let r of refunds()?.items"><td><strong>{{r.refundId}}</strong><small>{{r.paymentId}}</small></td><td>{{r.orderNumber}}</td><td>{{r.customerName || 'Guest'}}</td><td>{{r.eventName}}</td><td>₹{{(-r.amountMinor)/100 | number:'1.2-2'}}</td><td>{{r.status}}</td><td>{{providerLabel(r.providerStatus)}}</td><td>{{r.createdAt|date:'d MMM yyyy, h:mm a'}}</td></tr><tr *ngIf="!(refunds()?.items?.length)"><td colspan="8" class="empty">No refunds match this search.</td></tr></tbody></table></div>
       <div class="pager" *ngIf="refunds()"><button class="a-btn sm" [disabled]="!refundHistory.length" (click)="previousRefunds()">← Previous</button><span>{{refunds()!.items.length}} refunds loaded</span><button class="a-btn sm" [disabled]="!refunds()!.hasNext" (click)="nextRefunds()">Next →</button></div>
     </section>
     <section class="card">
@@ -47,6 +47,26 @@ export class FinanceComponent implements OnInit {
   private refundCursor: string | undefined; private ledgerCursor: string | undefined;
   private refundHistory: (string | undefined)[] = []; private ledgerHistory: (string | undefined)[] = [];
   error=''; busy=false; query=''; status='';
+  private readonly rejectionLabels = new Map<string, string>([
+    ['RZP_LOW_BALANCE', 'Insufficient merchant balance'],
+    ['RZP_ACCESS_DENIED', 'Refund access denied'],
+    ['RZP_DISABLED', 'Refunds unavailable for this account or method'],
+    ['RZP_DISPUTED', 'Payment under dispute'],
+    ['RZP_DUPLICATE_RECEIPT', 'Duplicate receipt. Check refund history'],
+    ['RZP_ALREADY_REFUNDED', 'Provider reports a prior refund. Reconcile before retrying'],
+    ['RZP_INVALID_AMOUNT', 'Check the refundable amount'],
+    ['RZP_INVALID_INPUT', 'Check the refund request'],
+    ['RZP_INVALID_KEY', 'Check the refund idempotency key'],
+    ['RZP_KEY_CONFLICT', 'Conflicting refund request. Check refund history'],
+    ['RZP_NOT_CAPTURED', 'Check payment capture'],
+    ['RZP_UNSUPPORTED', 'Refund method unsupported'],
+    ['RZP_REJECTED', 'Provider rejected the refund'],
+  ]);
+
+  providerLabel(status?: string | null): string {
+    return status ? this.rejectionLabels.get(status) ?? status : '—';
+  }
+
   ngOnInit(){this.reload();}
   version=signal(0);
   reload(){this.version.update(v=>v+1);this.busy=true;this.error='';this.refundCursor=undefined;this.ledgerCursor=undefined;this.refundHistory=[];this.ledgerHistory=[];this.api.financeOverview().subscribe({next:r=>{this.overview.set(r);this.busy=false;},error:e=>{this.busy=false;this.error=e?.error?.message||'Finance overview could not be loaded.';}});this.loadRefunds(0);this.loadLedger(0);}

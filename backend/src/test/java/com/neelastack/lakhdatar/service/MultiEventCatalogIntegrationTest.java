@@ -798,6 +798,49 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired private RefundService refundService;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean(name = "integrationRazorpayGateway")
+    private PaymentGatewayProvider testRazorpay;
+
+    @Test void rejectedRefundBlocksAllAutomaticRequeuesUntilVerifiedSettlement() {
+        var event = event(organizer("blocked"), "live", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
+        var started = checkout.checkout(groupRequest(event, type(event,"GA",10000,10), 1));
+        var payment = payments.findByProviderOrderId(started.providerOrderId()).orElseThrow();
+        var capture = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
+                started.providerOrderId(), 10000, "INR", "captured", null, 0, null, true);
+        assertEquals("FULFILLED", checkout.reconcileCapturedPayment(payment.getId(), capture).status());
+        org.mockito.Mockito.doReturn(List.of(capture)).when(testRazorpay).fetchPaymentsForOrder(capture.orderId());
+        org.mockito.Mockito.doThrow(new RazorpayService.RefundRejected(RazorpayService.Rejection.RZP_LOW_BALANCE))
+                .when(testRazorpay).refund(org.mockito.ArgumentMatchers.eq(capture.id()), org.mockito.ArgumentMatchers.eq(capture.orderId()),
+                        org.mockito.ArgumentMatchers.eq(10000L), org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+
+        var first = refundService.queueCapturedPaymentRefund(payment.getId(), "sandbox test");
+        assertNotNull(first);
+        assertEquals("RZP_LOW_BALANCE", jdbc.queryForObject(
+                "select provider_status from refunds where id=? and status='FAILED' and manual_review_required",
+                String.class, first.refundId()));
+        jdbc.update("update events set status='CANCELLED' where id=?",event.getId());
+        assertTrue(payments.findUnqueuedPendingRefunds(Instant.now().plusSeconds(60)).stream()
+                .noneMatch(p -> p.getId().equals(payment.getId())));
+        assertTrue(payments.findCancelledEventRefundCandidates("CANCELLED", List.of("REFUND_PENDING"), 8,
+                org.springframework.data.domain.PageRequest.of(0,100)).stream()
+                .noneMatch(p -> p.getId().equals(payment.getId())));
+        assertNull(refundService.queueCapturedPaymentRefundOnly(payment.getId(), "Event cancellation"));
+        assertNull(refundService.queueCapturedPaymentRefund(payment.getId(), "late capture"));
+        refundService.processRefund(first.refundId());
+        assertEquals(1, jdbc.queryForObject("select count(*) from refunds where payment_id=?", Integer.class, payment.getId()));
+        assertEquals(10000L, jdbc.queryForObject("select sum(amount_minor) from financial_ledger_entries where payment_id=?",
+                Long.class, payment.getId()));
+
+        String providerId = "test-" + UUID.randomUUID();
+        for (int i = 0; i < 2; i++) refundService.reconcileProviderRefund(payment.getId(), providerId, "processed", 10000);
+        assertEquals(0, jdbc.queryForObject("select count(*) from refunds where payment_id=? and manual_review_required",
+                Integer.class, payment.getId()));
+        assertEquals(0L, jdbc.queryForObject("select sum(amount_minor) from financial_ledger_entries where payment_id=?",
+                Long.class, payment.getId()));
+        assertEquals(Enums.PaymentStatus.REFUNDED, payments.findById(payment.getId()).orElseThrow().getStatus());
+    }
+
     @Test void directProviderRefundsAreFinalAndAppearExactlyOnceInTheLedger() {
         var e=event(organizer("refunds"),"live",Enums.EventStatus.PUBLISHED,4,"Jaipur","Music");
         var t=type(e,"GA",10000,10);

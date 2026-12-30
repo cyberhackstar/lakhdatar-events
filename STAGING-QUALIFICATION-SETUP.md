@@ -59,6 +59,25 @@ The payment uses the TEST Bank simulator or Cashfree's published sandbox UPI suc
 
 The report checks provider-confirmed order state, exactly one paid ticket, customer-facing order/transaction references, a newly delivered ticket email containing both references, same-email recovery, repeated no-cookie verification replay privacy and idempotency, finance SALE-ledger amount/currency reconciliation, and cleanup. A successful staging flow is not a substitute for independent finance review, release qualification, or the protected production-readiness approval.
 
+## Razorpay staging checkout and delayed refunds
+
+Run **Staging Razorpay Payment Flow** on `main`. Choose the input carefully.
+
+| Goal | `inspect_run` | What runs |
+| --- | --- | --- |
+| Verify a new sandbox purchase | Leave blank | A disposable ₹100 test checkout, ticket and email checks, one refund request, reconciliation and cleanup |
+| Recheck a previous purchase | Enter the original run ID and attempt, for example `123456789-1` | Admin sign-in and read-only checks of the original event, payment, refund, ledger and webhook receipts |
+
+If the original job reached `single_refund`, copy the suffix after `rzptest-` from its provisioning line. Use **Run workflow** with that suffix. Rerunning the original blank-input job creates another test order.
+
+The inspection requires one completed refund, a matching ₹100 sale and −₹100 refund in INR, and processed signed capture and refund events. A successful inspection covers the refund evidence only. Check ticket and email delivery in the original run.
+
+If inspection matches a sale but reconciliation fails, `RZ_RECOVERY` summarizes the retry state and matching provider HTTP failures. It runs on the isolated staging host with the same pinned host verification used for staging load checks. Only recent disposable orders are eligible. Missing logs or zero recorded HTTP errors cannot establish success. The diagnostic never submits a refund or changes the inspection result.
+
+A failed request with an `RZP_` category needs review. Check the corresponding order in **Finance → Refunds**. The provider column explains the rejection. A manual hold prevents both reconciliation and event cancellation from starting a replacement refund. Check provider history before an authorized retry. Existing failed rows remain in the audit history even if a later refund succeeds.
+
+The signed receipt endpoint checks the last hour. Recheck promptly. An older receipt falling out of the window does not reverse a payment. The host diagnostic considers the last 24 hours of disposable orders and at most 30,000 log lines from the last two hours. Restarting the container can remove earlier HTTP counts.
+
 ## Local, offline provisioning self-test
 
 From `e2e/`, run:

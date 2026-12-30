@@ -15,7 +15,16 @@ public interface PaymentRepository extends JpaRepository<Payment,Long>{
  Optional<Payment> findByProviderOrderId(String id);
  Optional<Payment> findByProviderPaymentId(String id);
  @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select p from Payment p where p.id=:id") Optional<Payment> findByIdForUpdate(Long id);
- List<Payment> findTop100ByStatusInAndCreatedAtBeforeOrderByCreatedAtAsc(Collection<Enums.PaymentStatus> statuses, Instant cutoff);
+ @Query(value="""
+     select p.* from payments p
+      where p.status = 'REFUND_PENDING' and p.created_at < :cutoff
+        and not exists (
+            select 1 from refunds r where r.payment_id = p.id
+              and (r.manual_review_required or r.status in ('REQUESTED','PROCESSING'))
+        )
+      order by p.created_at, p.id limit 100
+     """, nativeQuery=true)
+ List<Payment> findUnqueuedPendingRefunds(@Param("cutoff") Instant cutoff);
  @Query(value="select p from Payment p where p.providerOrderId is not null and p.status in :statuses and p.createdAt < :cutoff and p.createdAt > :windowStart and (p.lastReconciledAt is null or p.lastReconciledAt < :recheckBefore) order by p.lastReconciledAt asc nulls first, p.createdAt asc")
  List<Payment> findReconciliationCandidates(@Param("statuses") Collection<Enums.PaymentStatus> statuses, @Param("cutoff") Instant cutoff, @Param("windowStart") Instant windowStart, @Param("recheckBefore") Instant recheckBefore, org.springframework.data.domain.Pageable pageable);
  @Query("select p from Payment p, Order o where o.id=p.orderId and p.providerOrderId is not null and p.status in :statuses and o.status in :orderStatuses and p.createdAt < :cutoff and p.createdAt <= :recentWindowStart and p.createdAt > :backlogWindowStart and (p.lastReconciledAt is null or p.lastReconciledAt < :recheckBefore) order by p.lastReconciledAt asc nulls first, p.createdAt asc")
@@ -57,7 +66,7 @@ public interface PaymentRepository extends JpaRepository<Payment,Long>{
         and not exists (
               select 1 from refunds r
                where r.payment_id = p.id
-                 and r.status = 'PROCESSING'
+                 and (r.status = 'PROCESSING' or r.status = 'REQUESTED' or r.manual_review_required)
             )
         and not exists (
               select 1 from refunds r
