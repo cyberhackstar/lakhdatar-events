@@ -40,11 +40,19 @@ function hasCredentialFields(value) {
   });
 }
 
+function isSandboxFrame(frame) {
+  try {
+    const url = new URL(frame.url());
+    return url.protocol === 'https:' && sandboxCashfreeHost(url.hostname);
+  } catch { return false; }
+}
+
 async function findVisibleInFrames(page, selectors) {
   for (const frame of page.frames()) {
+    if (!isSandboxFrame(frame)) continue;
     for (const selector of selectors) {
       try {
-        const locator = frame.locator(selector).first();
+        const locator = frame.locator(selector).filter({ visible: true }).first();
         if (await locator.isVisible()) return locator;
       } catch {
         // A provider frame can disappear while checkout navigates; continue with the other frames.
@@ -62,6 +70,59 @@ async function waitForVisibleInFrames(page, selectors, timeoutMs = 15000) {
     if (Date.now() < deadline) await page.waitForTimeout(400);
   } while (Date.now() < deadline);
   return null;
+}
+
+// Use only the synthetic bank listed in Cashfree's sandbox guide. Never choose
+// a real institution or supply banking credentials. All business checks still
+// depend on the application independently confirming the payment.
+async function payWithTestBank(page, setStep, returned) {
+  const method = await waitForVisibleInFrames(page, [
+    'text=/^net *banking$/i', 'button:has-text("Net Banking")', '[role="button"]:has-text("Netbanking")',
+    '[role="tab"]:has-text("Net Banking")',
+  ], 5000);
+  if (!method) return false;
+  await setStep('select_cashfree_test_bank');
+  await method.click({ timeout: 5000 });
+  const bankLabels = ['text=/^test *bank$/i', '[aria-label="TEST Bank" i]'];
+  let bank = await waitForVisibleInFrames(page, bankLabels, 2000);
+  if (!bank) {
+    const all = await findVisibleInFrames(page, ['text=/^(view |show )?all banks$/i', 'text=/^other banks$/i']);
+    if (all) await all.click({ timeout: 4000 });
+    const search = await findVisibleInFrames(page, ['input[placeholder*="bank" i]', 'input[type="search"]']);
+    if (search) await search.fill('TEST Bank');
+    bank = await waitForVisibleInFrames(page, bankLabels, 4000);
+  }
+  if (!bank) return false;
+  await bank.click({ timeout: 5000 });
+  await setStep('wait_for_test_bank_simulator');
+  let paid = false;
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (returned(new URL(page.url()))) return true;
+    for (const candidate of page.context().pages()) {
+      if (!isSandboxFrame(candidate)) continue;
+      const success = await findVisibleInFrames(candidate, [
+        'button:text-is("Success")', 'input[type="submit"][value="Success" i]',
+        '[role="button"]:text-is("Success")', 'text=/^simulate success$/i',
+      ]);
+      if (success) {
+        await setStep('confirm_test_bank_simulation');
+        await success.click({ timeout: 5000 });
+        return true;
+      }
+    }
+    if (!paid && isSandboxFrame(page)) {
+      const pay = await findVisibleInFrames(page, [
+        'button:text-matches("^Pay( Now| *₹.*)?$", "i")', 'button:text-is("Proceed")',
+      ]);
+      if (pay && await pay.isEnabled()) {
+        await pay.click({ timeout: 5000 });
+        paid = true;
+      }
+    }
+    await page.waitForTimeout(400);
+  }
+  return false;
 }
 
 function safeDiagnosticValue(value) {
@@ -88,7 +149,7 @@ async function cashfreeCheckoutDiagnostics(page) {
           const rect = node.getBoundingClientRect();
           return style.display !== 'none' && style.visibility !== 'hidden'
             && rect.width > 0 && rect.height > 0;
-        }).slice(0, 12).map((node) => ({
+        }).slice(0, 40).map((node) => ({
           tag: node.tagName.toLowerCase(),
           role: node.getAttribute('role') || '',
           type: node.getAttribute('type') || '',
@@ -96,7 +157,7 @@ async function cashfreeCheckoutDiagnostics(page) {
           placeholder: node.getAttribute('placeholder') || '',
           ariaLabel: node.getAttribute('aria-label') || '',
           autocomplete: node.getAttribute('autocomplete') || '',
-          text: ['BUTTON', 'LABEL'].includes(node.tagName) ? (node.innerText || '').slice(0, 200) : '',
+          text: (['BUTTON', 'LABEL'].includes(node.tagName) || node.getAttribute('role') === 'button') ? (node.innerText || '').slice(0, 200) : '',
         })));
     } catch { /* a frame may navigate while diagnostics are sampled */ }
     frameReports.push({
@@ -110,6 +171,9 @@ async function cashfreeCheckoutDiagnostics(page) {
         ariaLabel: safeDiagnosticValue(control.ariaLabel),
         autocomplete: safeDiagnosticValue(control.autocomplete),
         labelLength: control.text.length,
+        netBanking: /net *banking/i.test(control.text),
+        testBank: /test *bank/i.test(control.text),
+        simulator: /success|simulate/i.test(control.text),
         labelMentionsUpi: /\bupi\b/i.test(control.text),
         labelMentionsCard: /\bcard\b/i.test(control.text),
         labelMentionsPay: /\bpay\b/i.test(control.text),
@@ -380,6 +444,7 @@ test.describe('automated staging customer payment qualification', () => {
         '[role="textbox"][aria-label*="upi" i]',
       ];
       const upiChoiceSelectors = [
+        'text=/^UPI$/i', 'text=/^(enter |pay by |pay via )?UPI ID$/i',
         'button:has-text("UPI")',
         '[role="button"]:has-text("UPI")',
         '[role="tab"]:has-text("UPI")',
@@ -402,33 +467,54 @@ test.describe('automated staging customer payment qualification', () => {
             // Continue to check whether the provider exposed the entry control despite the click.
           }
         }
-        upiInput = await waitForVisibleInFrames(page, upiInputSelectors, 15000);
+        upiInput = await waitForVisibleInFrames(page, upiInputSelectors, 5000);
+        if (!upiInput) {
+          const vpa = await findVisibleInFrames(page, [
+            'text=/^(enter |use |pay by |pay via |pay using )?(new )?UPI ID$/i',
+            'text=/^enter VPA$/i',
+          ]);
+          if (vpa) await vpa.click({ timeout: 4000 });
+          upiInput = await waitForVisibleInFrames(page, upiInputSelectors, 10000);
+        }
       }
-      if (!upiInput) {
+      if (!upiInput && !await payWithTestBank(page, setStep, providerReturnUrl)) {
         // This report contains only frame hostnames and visible control metadata. It deliberately
         // excludes field values, cookies, URLs with query strings, response bodies and screenshots.
         report.cashfreeCheckoutDiagnostics = await cashfreeCheckoutDiagnostics(page);
         await saveReport();
         throw new QualificationError(
-          'Cashfree sandbox checkout did not expose a supported UPI-ID input after waiting for the hosted UI; sanitized control diagnostics were recorded.'
+          'Cashfree sandbox did not expose a usable UPI ID or TEST Bank simulator. See sanitized control diagnostics.'
         );
       }
-      await setStep('enter_cashfree_sandbox_upi');
-      await upiInput.fill('testsuccess@gocash');
+      if (upiInput) {
+        await setStep('enter_cashfree_sandbox_upi');
+        await upiInput.fill('testsuccess@gocash');
 
-      await setStep('submit_cashfree_sandbox_payment');
-      const verifyButton = await findVisibleInFrames(page, [
-        'button:has-text("Verify")',
-        'button:has-text("Verify & Pay")',
-        'button:has-text("Verify and Pay")',
-      ]);
-      if (verifyButton) {
-        await setStep('click_cashfree_upi_verify');
-        await verifyButton.click();
-        const earlyReturn = page.waitForURL((url) => providerReturnUrl(url), { timeout: 8000 })
-          .then(() => true)
-          .catch(() => false);
-        if (!(await earlyReturn)) {
+        await setStep('submit_cashfree_sandbox_payment');
+        const verifyButton = await findVisibleInFrames(page, [
+          'button:has-text("Verify")',
+          'button:has-text("Verify & Pay")',
+          'button:has-text("Verify and Pay")',
+        ]);
+        if (verifyButton) {
+          await setStep('click_cashfree_upi_verify');
+          await verifyButton.click();
+          const earlyReturn = page.waitForURL((url) => providerReturnUrl(url), { timeout: 8000 })
+            .then(() => true)
+            .catch(() => false);
+          if (!(await earlyReturn)) {
+            const payButton = await findVisibleInFrames(page, [
+              'button:has-text("Pay Now")',
+              'button:has-text("Continue")',
+              'button:has-text("Proceed")',
+              'button:has-text("Pay")',
+              'button:has-text("Confirm")',
+            ]);
+            guard(Boolean(payButton), 'Cashfree sandbox UPI verification completed without a visible payment action.');
+            await setStep('click_cashfree_payment_action');
+            await payButton.click();
+          }
+        } else {
           const payButton = await findVisibleInFrames(page, [
             'button:has-text("Pay Now")',
             'button:has-text("Continue")',
@@ -436,23 +522,12 @@ test.describe('automated staging customer payment qualification', () => {
             'button:has-text("Pay")',
             'button:has-text("Confirm")',
           ]);
-          guard(Boolean(payButton), 'Cashfree sandbox UPI verification completed without a visible payment action.');
+          guard(Boolean(payButton), 'Cashfree sandbox checkout did not expose a supported payment action.');
           await setStep('click_cashfree_payment_action');
           await payButton.click();
         }
-      } else {
-        const payButton = await findVisibleInFrames(page, [
-          'button:has-text("Pay Now")',
-          'button:has-text("Continue")',
-          'button:has-text("Proceed")',
-          'button:has-text("Pay")',
-          'button:has-text("Confirm")',
-        ]);
-        guard(Boolean(payButton), 'Cashfree sandbox checkout did not expose a supported payment action.');
-        await setStep('click_cashfree_payment_action');
-        await payButton.click();
-      }
 
+      }
       await setStep('wait_for_staging_payment_return');
       try {
         await page.waitForURL((url) => providerReturnUrl(url), { timeout: 120000 });
