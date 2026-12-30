@@ -52,7 +52,7 @@ The deployed staging runtime must already be correctly configured with Cashfree 
 ### Run it
 
 1. Open GitHub **Actions → Staging Cashfree Payment Flow → Run workflow** and select branch `main`.
-2. Wait for the workflow result. It creates a disposable staging event and mailbox, buys one low-value (₹100) test ticket through the customer UI, verifies delivery and recovery, refunds the same sandbox payment once, and cleans up the temporary fixture and inbox. The ledger check requires a ₹100 sale and a matching −₹100 refund within three minutes.
+2. Wait for the workflow result. It creates a disposable staging event and mailbox, simulates a failed TEST Bank attempt, checks that no ticket was issued, resumes the same ₹100 order through recovery and completes payment, verifies delivery and recovery, refunds the same sandbox payment once, and cleans up the temporary fixture and inbox. The ledger check requires a ₹100 sale and a matching −₹100 refund within three minutes.
 3. Read **Staging Cashfree payment-flow qualification** in the run summary. Download the `staging-cashfree-payment-flow-…` artifact only if you need the sanitized JSON detail. Overall `PASS` is emitted only when all eight checks pass, including fixture and inbox cleanup; a missing prerequisite or incomplete run cannot become a pass.
 
 The payment uses the TEST Bank simulator or Cashfree's published sandbox UPI success VPA `testsuccess@gocash` (see [Cashfree sandbox test data](https://www.cashfree.com/docs/api-reference/payments/data-to-test-integration)). It must never use live credentials or real customer orders. If Cashfree changes its hosted checkout UI or the provider blocks the automated sandbox path, the run fails with a diagnostic rather than bypassing the payment step.

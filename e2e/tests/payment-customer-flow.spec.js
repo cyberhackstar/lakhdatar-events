@@ -75,7 +75,7 @@ async function waitForVisibleInFrames(page, selectors, timeoutMs = 15000) {
 // Use only the synthetic bank listed in Cashfree's sandbox guide. Never choose
 // a real institution or supply banking credentials. All business checks still
 // depend on the application independently confirming the payment.
-async function payWithTestBank(page, setStep, returned) {
+async function payWithTestBank(page, setStep, returned, failAttempt = false) {
   const method = await waitForVisibleInFrames(page, [
     'text=/^net *banking$/i', 'button:has-text("Net Banking")', '[role="button"]:has-text("Netbanking")',
     '[role="tab"]:has-text("Net Banking")',
@@ -131,13 +131,14 @@ async function payWithTestBank(page, setStep, returned) {
           if (candidate.isClosed() || returned(new URL(page.url()))
               || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com'
               || !await input.isVisible()) continue;
-          const success = candidate.getByText(/^\s*(?:(?:payment|transaction|simulate)\s+)?success(?:ful)?(?:\s+payment)?\s*$/i)
-            .filter({ visible: true });
+          const pattern = failAttempt ? /^\s*(?:payment\s+)?(?:failed|failure|fail)\s*$/i
+            : /^\s*(?:(?:payment|transaction|simulate)\s+)?success(?:ful)?(?:\s+payment)?\s*$/i;
+          const outcome = candidate.getByText(pattern).filter({ visible: true });
           const chooser = candidate.locator('[role="combobox"]:visible, [aria-haspopup="listbox"]:visible').or(
             candidate.getByText(/^(?:please\s+)?(?:select|choose)\b[\s\w-]{0,42}\b(?:status|response|outcome|result|scenario)\b[\s\w.*:-]{0,20}$/i)
           ).filter({ visible: true });
           const statusLabel = candidate.locator('label:visible').filter({ hasText: /status|response|outcome|scenario/i });
-          const native = candidate.locator('select:visible').filter({ has: candidate.locator('option').filter({hasText: /^success$/i}) });
+          const native = candidate.locator('select:visible').filter({ has: candidate.locator('option').filter({hasText: pattern}) });
           const describeStatus = async () => {
             // Only report fixed UI vocabulary. Do not export text, identifiers or values.
             const vocabulary = ['select','choose','transaction','response','payment','status','simulate',
@@ -150,9 +151,9 @@ async function payWithTestBank(page, setStep, returned) {
           };
           if (await native.count() === 1) {
             await setStep('choose_native_test_bank_result');
-            await native.selectOption({ label: (await native.locator('option').filter({hasText: /^success$/i}).innerText()).trim() });
+            await native.selectOption({ label: (await native.locator('option').filter({hasText: pattern}).innerText()).trim() });
           } else {
-            if (await success.count() === 0 && await button.isDisabled()) {
+            if (await outcome.count() === 0 && await button.isDisabled()) {
               await describeStatus();
               if (await chooser.count()) {
                 await setStep('open_test_bank_outcomes');
@@ -162,17 +163,17 @@ async function payWithTestBank(page, setStep, returned) {
                 await statusLabel.click({ timeout: 4000 });
               }
             }
-            if (await success.first().isVisible() || await button.isDisabled()) {
-              await setStep('locate_test_bank_success');
+            if (failAttempt || await outcome.first().isVisible() || await button.isDisabled()) {
+              await setStep(failAttempt ? 'locate_test_bank_failure' : 'locate_test_bank_success');
               try {
-                await success.first().waitFor({ state: 'visible', timeout: 5000 });
+                await outcome.first().waitFor({ state: 'visible', timeout: 5000 });
               } catch {
                 await describeStatus();
-                throw new QualificationError('TEST Bank has no selectable success outcome.');
+                throw new QualificationError('TEST Bank has no selectable requested outcome.');
               }
-              if (await success.count() !== 1 || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
-              await setStep('select_test_bank_success');
-              await success.click({ timeout: 4000 });
+              if (await outcome.count() !== 1 || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
+              await setStep(failAttempt ? 'select_test_bank_failure' : 'select_test_bank_success');
+              await outcome.click({ timeout: 4000 });
             }
           }
           await setStep('submit_test_bank_confirmation');
@@ -189,11 +190,12 @@ async function payWithTestBank(page, setStep, returned) {
             }
             throw error;
           }
+          if (failAttempt) return true;
           await setStep('await_test_bank_result');
           continue;
         }
       }
-      if (simulationSubmitted) continue;
+      if (simulationSubmitted || failAttempt) continue;
       const success = await findVisibleInFrames(candidate, [
         'button:text-is("Success")', 'input[type="submit"][value="Success" i]',
         '[role="button"]:text-is("Success")', 'text=/^(simulate |payment |make )?success(ful)?( payment)?$/i',
@@ -523,6 +525,10 @@ test.describe('automated staging customer payment qualification', () => {
           ticketId: body.tickets?.length === 1 ? body.tickets[0]?.ticketId : null,
         };
       }).catch(() => null);
+      const initialCheckout = page.waitForResponse(response =>
+        response.url() === STAGING_ORIGIN + '/api/v1/public/checkout'
+          && response.request().method() === 'POST', {timeout: 60000})
+        .then(response => response.json()).catch(() => null);
       await setStep('click_pay_securely');
       const cashfreeNavigation = page.waitForURL((url) => sandboxCashfreeHost(url.hostname), { timeout: 60000 })
         .then(() => true)
@@ -535,6 +541,54 @@ test.describe('automated staging customer payment qualification', () => {
         console.log('[payment-qualification] REDIRECT_DIAGNOSTICS ' + JSON.stringify(redirect));
         throw new QualificationError('Cashfree sandbox checkout did not open. See the sanitized redirect diagnostics.');
       }
+
+      const initial = await initialCheckout;
+      guard(initial?.provider === 'CASHFREE' && initial.providerCheckoutMode === 'sandbox'
+        && initial.orderNumber && initial.orderPublicId && initial.providerOrderId
+        && initial.amountMinorUnits === 10000 && initial.currency === 'INR',
+      'Expected one disposable INR 100 sandbox checkout.');
+      await setStep('simulate_cashfree_failure');
+      guard(await payWithTestBank(page, setStep, providerReturnUrl, true),
+        'The sandbox did not offer the TEST Bank failure simulation.');
+      // The hosted page may stay open to offer another attempt. Check the
+      // authoritative order state before navigating away or allowing a retry.
+      await setStep('verify_uncaptured_attempt');
+      let failed = false;
+      let lastFailureCheck;
+      for (const delay of [4000, 8000]) {
+        await page.waitForTimeout(delay);
+        const res = await page.request.post(verifyUrl, {
+          data: { providerOrderId: initial.providerOrderId }, maxRedirects: 0 });
+        const body = res.status() === 200 ? await res.json() : null;
+        guard(body?.orderPublicId === initial.orderPublicId && body.orderNumber === initial.orderNumber
+          && ['PENDING', 'CANCELLED'].includes(body.status) && body.transactionId == null
+          && Array.isArray(body.tickets) && !body.tickets.length && !hasCredentialFields(body),
+        'The failed payment was not safely unconfirmed. Retry stopped.');
+        if (body.status === 'CANCELLED') { failed = true; lastFailureCheck = Date.now(); break; }
+      }
+      guard(failed, 'Cashfree did not confirm a failed attempt. No retry submitted.');
+      report.facts = { failedAttemptWithoutTicket: true };
+      await setStep('recover_unpaid_order');
+      await page.goto(STAGING_ORIGIN + '/recover', { waitUntil: 'load' });
+      await page.locator('#orderNumber').fill(initial.orderNumber);
+      await page.locator('#email').fill(inboxEmail);
+      await page.getByRole('button', { name: /Recover tickets/i }).click();
+      const resume = page.getByRole('button', { name: /Continue payment for this order/i });
+      await resume.waitFor({ state: 'visible', timeout: 30000 });
+      guard(await page.locator('.found a[href*="/ticket/"]').count() === 0,
+        'Unpaid recovery exposed a ticket.');
+      await setStep('resume_same_cashfree_order');
+      const recovered = page.waitForResponse(response =>
+        response.url() === STAGING_ORIGIN + '/api/v1/public/orders/recover-checkout'
+        && response.request().method() === 'POST', {timeout: 25000})
+        .then(response => response.json()).catch(() => null);
+      await resume.click();
+      const retry = await recovered;
+      guard(retry && ['orderNumber','orderPublicId','providerOrderId','provider','providerCheckoutMode',
+        'amountMinorUnits','currency'].every(key => retry[key] === initial[key]),
+      'Retry did not retain the original sandbox order and payment details.');
+      await page.waitForURL(url => url.protocol === 'https:' && sandboxCashfreeHost(url.hostname), {timeout: 60000});
+      report.facts.retryPreservedOrder = true;
 
       await setStep('locate_cashfree_upi_controls');
       const upiInputSelectors = [
@@ -655,8 +709,8 @@ test.describe('automated staging customer payment qualification', () => {
       const orderNumber = (await orderChip.locator('strong').innerText().catch(() => '')).trim();
       guard(orderLabelVisible && Boolean(orderNumber),
         'The confirmed payment result did not display a neelaEvents order number.');
-      report.facts = { orderNumberDisplayed: true };
-      await markPass('sandbox_payment', 'Cashfree sandbox returned and the application displayed a confirmed payment.');
+      report.facts.orderNumberDisplayed = true;
+      await markPass('sandbox_payment', 'Failed attempt issued no ticket. Recovery resumed the same order and a sandbox retry confirmed it.');
       await markPass('order_number_display', 'The confirmed payment result displays a non-empty neelaEvents order number.');
 
       activeCheck = 'replay_safety';
@@ -664,7 +718,8 @@ test.describe('automated staging customer payment qualification', () => {
       const providerOrderId = new URL(page.url()).searchParams.get('order_id') || '';
       guard(Boolean(providerOrderId), 'The payment result did not retain a provider order reference for verification.');
       const original = await confirmation;
-      guard(original && original.orderNumber === orderNumber && original.ticketId,
+      guard(original && original.orderNumber === orderNumber && original.ticketId
+        && original.orderId === initial.orderPublicId && providerOrderId === initial.providerOrderId,
         'The original session-bound verification did not return one ticket for the confirmed order.');
 
       const uiTicketHrefs = await page.locator('.ticket-row a[href*="/ticket/"]').evaluateAll((nodes) => nodes
@@ -696,6 +751,10 @@ test.describe('automated staging customer payment qualification', () => {
           && body.transactionId == null && !hasCredentialFields(body),
         'Replay changed the order or exposed private payment or ticket data.');
       }
+      // Allow a fresh verification window after the deliberately failed attempt.
+      // The real rate limit is five per order, including browser redirects.
+      const remainingWindow = 62000 - (Date.now() - lastFailureCheck);
+      if (remainingWindow > 0) await page.waitForTimeout(remainingWindow);
       await assertStatusOnly(page.request);
       await assertStatusOnly(page.request);
       const anonymousContext = await browser.newContext({ baseURL: STAGING_ORIGIN });
