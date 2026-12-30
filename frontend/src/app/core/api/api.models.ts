@@ -133,6 +133,7 @@ export interface VerifyResponse {
 }
 
 export interface TicketView {
+  timezone?: string;
   transferable?: boolean;
   ticketId: string;
   ticketNumber: string;
