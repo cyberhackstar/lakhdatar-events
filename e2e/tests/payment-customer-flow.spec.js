@@ -14,7 +14,7 @@ const CHECK_DEFS = [
   { id: 'ticket_email_references', name: 'Ticket email contains the order number and provider transaction ID' },
   { id: 'same_email_recovery', name: 'Ticket recovery succeeds with the same checkout email' },
   { id: 'replay_safety', name: 'Repeated verification is idempotent and anonymous replay exposes no ticket credentials' },
-  { id: 'ledger_reconciliation', name: 'Exactly one matching SALE ledger entry reconciles to the paid order' },
+  { id: 'ledger_reconciliation', name: 'One sale and one matching Cashfree sandbox refund balance to zero' },
 ];
 
 class QualificationError extends Error {}
@@ -519,7 +519,7 @@ test.describe('automated staging customer payment qualification', () => {
       }, { timeout: 360000 }).then(async response => {
         const body = await response.json();
         return {
-          orderNumber: body.orderNumber, transactionId: body.transactionId,
+          orderId: body.orderPublicId, orderNumber: body.orderNumber, transactionId: body.transactionId,
           ticketId: body.tickets?.length === 1 ? body.tickets[0]?.ticketId : null,
         };
       }).catch(() => null);
@@ -794,7 +794,52 @@ test.describe('automated staging customer payment qualification', () => {
       'The ledger does not contain exactly one INR 100.00 SALE record for the confirmed order.');
       report.facts.saleLedgerCount = 1;
       report.facts.ledgerAmountMatched = true;
-      await markPass('ledger_reconciliation', 'Exactly one matching SALE ledger row reconciles to the INR 100.00 paid order.');
+      await setStep('check_disposable_refund_scope');
+      const headers = { Authorization: 'Bearer ' + adminBearer };
+      const safety = await adminContext.request.get(STAGING_ORIGIN + '/api/v1/admin/qualification/payment-safety',
+        { headers, maxRedirects: 0 });
+      const modes = safety.status() === 200 ? await safety.json() : null;
+      const sale = matchingSales[0];
+      const order = matchingOrders[0];
+      guard(modes?.environment === 'staging' && modes.safeForE2E === true
+        && modes.cashfreeMode === 'sandbox' && modes.defaultProvider === 'CASHFREE',
+      'Sandbox mode could not be reconfirmed. No refund submitted.');
+      guard(original.orderId && order.orderId === original.orderId
+        && order.customerEmail?.toLowerCase() === inboxEmail.toLowerCase()
+        && order.totalMinorUnits === 10000 && order.currency === 'INR'
+        && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sale.paymentId),
+      'The disposable order could not be matched to its payment. No refund submitted.');
+      await setStep('submit_one_cashfree_sandbox_refund');
+      const refundResponse = await adminContext.request.post(
+        STAGING_ORIGIN + '/api/v1/admin/payments/' + sale.paymentId + '/refund',
+        { headers, params: { reason: 'Disposable staging qualification' }, maxRedirects: 0, maxRetries: 0 });
+      guard(refundResponse.status() === 200, 'The staging refund endpoint did not accept the sandbox refund.');
+      const refund = await refundResponse.json();
+      guard(refund.paymentId === sale.paymentId && refund.amountMinor === 10000
+        && ['PROCESSING', 'COMPLETED'].includes(refund.status),
+      'The sandbox refund returned an unexpected status, payment or amount.');
+      await setStep('verify_cashfree_refund_ledger');
+      // Poll only reads. Never resubmit if a provider callback is delayed.
+      const deadline = Date.now() + 180000;
+      let balanced = false;
+      do {
+        const result = await adminContext.request.get(STAGING_ORIGIN + '/api/v1/finance/ledger',
+          { headers, params: { q: orderNumber, page: 0, size: 100 }, maxRedirects: 0 });
+        guard(result.status() === 200, 'Could not read the post-refund ledger.');
+        const ledger = await result.json();
+        const rows = ledger.items.filter(row => row.orderNumber === orderNumber);
+        guard(rows.length <= 2 && rows.every(row => row.paymentId === sale.paymentId && row.currency === 'INR'),
+          'Duplicate or unrelated entries were found during refund reconciliation.');
+        if (rows.length === 2) {
+          balanced = rows.some(row => row.entryType === 'SALE' && row.amountMinor === 10000)
+            && rows.some(row => row.entryType === 'REFUND' && row.amountMinor === -10000 && row.refundId);
+          break;
+        }
+        await page.waitForTimeout(5000);
+      } while (Date.now() < deadline);
+      guard(balanced, 'A single matching INR 100.00 refund did not reconcile within three minutes.');
+      report.facts.refundLedgerCount = 1;
+      await markPass('ledger_reconciliation', 'One INR 100.00 sale and one matching sandbox refund balance to zero.');
       report.lastCompletedStep = activeStep;
       report.currentStep = null;
       report.currentStepStartedAtUtc = null;
