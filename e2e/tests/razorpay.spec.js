@@ -12,7 +12,7 @@ function check(ok) { if (!ok) throw new Error('Qualification condition failed');
 
 // Only interact with the provider's simulator after checking the server mode,
 // the exact new order, and the test public key. Never type bank credentials.
-async function simulate(context, step) {
+async function simulate(context, step, email) {
   const done = new Set();
   const controls = [
     ['guest', /^(?:skip|skip for now|continue as guest|pay as guest|skip login)$/i],
@@ -57,6 +57,17 @@ async function simulate(context, step) {
             }
           }
           if (!target) continue;
+          if (label === 'contact') {
+            const phone = frame.locator('input[type=tel], input[autocomplete=tel], input[name=contact]').filter({visible:true});
+            if (await phone.count() === 1 && !(await phone.inputValue()) && await phone.isEditable()) {
+              const hint = await phone.getAttribute('placeholder') || '';
+              if (/mobile|phone|contact/i.test(hint)) await phone.fill('9000090000');
+            }
+            const address = frame.locator('input[type=email]').filter({visible:true});
+            if (await address.count() === 1 && !(await address.inputValue()) && await address.isEditable()) {
+              await address.fill(email);
+            }
+          }
           step(label);
           await target.click({timeout: 6000});
           done.add(label);
@@ -80,6 +91,9 @@ async function simulate(context, step) {
         guest: /skip|guest/i.test(text), login: /login|sign in/i.test(text),
         otp: /enter otp|enter the otp|verification code/i.test(text),
         captcha: /captcha|verify you are human/i.test(text),
+        fields: [...document.querySelectorAll('input')].filter(b => b.getClientRects().length)
+          .map(b => [b.type, b.value.length, b.validity.valid, b.required, b.checked]),
+        hints: [...new Set((text.toLowerCase().match(/\b(incorrect|missing|required|please|valid|invalid|enter|name|email|country|number|phone|mobile|confirm|agree|india|international|address|order|details|contact|test|testmode|success|failure|failed|retry|cancel|back|select|security|code|bank|netbanking|payment|not|available|continue|proceed|now|something|went|wrong|use|other|methods|otp|sandbox|mode|cannot|pay|upi|cards|qr|mobile|unsupported|complete|declined|restricted)\b/g) || []))],
         buttons: [...document.querySelectorAll('button,[role=button]')].filter(b => b.getClientRects().length)
           .map(b => (b.innerText || '').trim().match(/^(?:skip|continue|pay|proceed|net *banking|allow|confirm|close|dismiss|not now|next|okay|got it|accept|success|verify|login|view all|show all|more|select|bank|retry|search)/i)?.[0] || '-').slice(0,30),
       };
@@ -128,7 +142,7 @@ if (process.env.E2E_RAZORPAY_FLOW === 'true') {
       await page.waitForURL(url => url.origin === origin && url.pathname === '/checkout');
       await page.locator('#customerName').fill('Staging Qualification');
       await page.locator('#customerEmail').fill(inbox.emailAddress);
-      await page.locator('#customerPhone').fill('9876543210');
+      await page.locator('#customerPhone').fill('9000090000');
       await page.locator('input[formcontrolname="accepted"]').check();
       step('checkout');
       const result = page.waitForResponse(r => r.url() === origin + '/api/v1/public/checkout/verify'
@@ -145,7 +159,7 @@ if (process.env.E2E_RAZORPAY_FLOW === 'true') {
       const before = await receipts();
       check(before.captured === false && before.refunded === false);
       step('hosted_test_bank');
-      await simulate(page.context(),step);
+      await simulate(page.context(),step,inbox.emailAddress);
       step('confirmation');
       const paid = await result;
       check(paid?.orderPublicId === order.orderPublicId && paid.orderNumber === order.orderNumber
