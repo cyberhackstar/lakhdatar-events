@@ -30,7 +30,9 @@ async function simulate(context, step) {
           if (label === 'bank' && !done.has('netbanking')) continue;
           if (label === 'continue' && !done.has('bank')) continue;
           if (label === 'success' && (!done.has('bank') || !/mock|bank|payment/i.test(new URL(frame.url()).pathname))) continue;
-          const target = frame.getByText(pattern).filter({visible:true});
+          const visible = frame.getByText(pattern).filter({visible:true});
+          // The simulator often lists multiple supported banks together.
+          const target = label === 'bank' ? visible.first() : visible;
           if (await target.count() !== 1) continue;
           step(label);
           await target.click({timeout: 6000});
@@ -41,6 +43,20 @@ async function simulate(context, step) {
       }
     }
     await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  // Log only known UI states, never page contents, URLs, customer or payment references.
+  for (const page of context.pages()) for (const frame of page.frames()) {
+    if (!trusted.has(new URL(frame.url(), origin).origin)) continue;
+    const flags = await frame.evaluate(() => {
+      const text = document.body?.innerText || '';
+      return {
+        testMode: /test mode/i.test(text), netbanking: /net *banking/i.test(text),
+        contact: /contact|mobile number/i.test(text), bank: /hdfc|icici|state bank/i.test(text),
+        pay: /pay now|continue|proceed/i.test(text), success: /success/i.test(text),
+        error: /error|unavailable|failed/i.test(text),
+      };
+    }).catch(() => null);
+    console.log('RZ_UI ' + JSON.stringify(flags));
   }
   throw new Error('Hosted simulator not available');
 }
