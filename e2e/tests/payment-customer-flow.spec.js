@@ -103,7 +103,7 @@ async function payWithTestBank(page, setStep, returned) {
       if (!isSandboxFrame(candidate)) continue;
       const success = await findVisibleInFrames(candidate, [
         'button:text-is("Success")', 'input[type="submit"][value="Success" i]',
-        '[role="button"]:text-is("Success")', 'text=/^simulate success$/i',
+        '[role="button"]:text-is("Success")', 'text=/^(simulate |payment |make )?success(ful)?( payment)?$/i',
       ]);
       if (success) {
         await setStep('confirm_test_bank_simulation');
@@ -113,9 +113,11 @@ async function payWithTestBank(page, setStep, returned) {
     }
     if (!paid && isSandboxFrame(page)) {
       const pay = await findVisibleInFrames(page, [
-        'button:text-matches("^Pay( Now| *₹.*)?$", "i")', 'button:text-is("Proceed")',
+        'button:text-matches("^(Proceed to |Continue to )?Pay( |₹|$)", "i")',
+        'button:text-is("Proceed")', 'button:text-is("Make Payment")',
       ]);
       if (pay && await pay.isEnabled()) {
+        await setStep('submit_test_bank_payment');
         await pay.click({ timeout: 5000 });
         paid = true;
       }

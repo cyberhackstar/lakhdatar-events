@@ -10,6 +10,13 @@ DECLARE
   event_internal_id bigint;
   bad bigint;
 BEGIN
+  IF EXISTS (SELECT 1 FROM flyway_schema_history WHERE NOT success)
+      OR (SELECT count(DISTINCT version) FROM flyway_schema_history
+          WHERE success AND version IN ('53','54')) <> 2 THEN
+    RAISE EXCEPTION 'STAGING_MIGRATION_HISTORY_INCOMPLETE';
+  END IF;
+  RAISE NOTICE 'STAGING_MIGRATIONS_53_54_OK';
+
   SELECT id INTO event_internal_id FROM events WHERE public_id = target_event_public_id;
   IF event_internal_id IS NULL THEN RAISE EXCEPTION 'LOADTEST_EVENT_NOT_FOUND'; END IF;
 

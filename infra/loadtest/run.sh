@@ -19,7 +19,10 @@ if [ "$TEST" = "operations.js" ] && [ -n "${ADMIN_REFRESH_EMAIL:-}" ] && [ -n "$
   [ -n "$ADMIN_BEARER_VALUE" ] || { echo "Admin session refresh returned an empty token" >&2; exit 2; }
 fi
 
-docker run --rm -i --net=host \
+REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/../../loadtest-results}"
+mkdir -p "$REPORT_DIR"
+REPORT_DIR="$(cd "$REPORT_DIR" && pwd)"
+docker run --rm -i --net=host --user "$(id -u):$(id -g)" -v "$REPORT_DIR:/results" \
   -e BASE_URL="${BASE_URL:-http://127.0.0.1:4002}" \
   -e EVENT_SLUG="${EVENT_SLUG:-}" \
   -e TICKET_ID="${TICKET_ID:-}" \
@@ -36,9 +39,8 @@ docker run --rm -i --net=host \
   -e STAFF_BEARER="$STAFF_BEARER_VALUE" \
   -e GATE="${GATE:-Gate 1}" \
   -e CHECKIN_QR_TOKENS="${CHECKIN_QR_TOKENS:-}" \
-  -e CHECKIN_RATE="${CHECKIN_RATE:-2}" -e CHECKIN_DURATION="${CHECKIN_DURATION:-2m}" \
   -e TEST_IDEMPOTENCY_KEY="${TEST_IDEMPOTENCY_KEY:-}" \
   -e BURST_START_RATE="${BURST_START_RATE:-50}" -e BURST_RATE_1="${BURST_RATE_1:-100}" -e BURST_RATE_2="${BURST_RATE_2:-200}" -e BURST_RATE_3="${BURST_RATE_3:-250}" \
   -e THOUSANDS_MAX_VUS="${THOUSANDS_MAX_VUS:-1000}" -e THOUSANDS_RAMP="${THOUSANDS_RAMP:-2m}" -e THOUSANDS_HOLD="${THOUSANDS_HOLD:-3m}" \
   -e CHECKIN_RATE="${CHECKIN_RATE:-2}" -e CHECKIN_DURATION="${CHECKIN_DURATION:-2m}" \
-  "$IMAGE" run - < "$SCRIPT_DIR/$TEST"
+  "$IMAGE" run --summary-export="/results/${TEST%.js}.json" - < "$SCRIPT_DIR/$TEST"
