@@ -328,13 +328,40 @@ test.describe('automated staging customer payment qualification', () => {
       await setStep('accept_checkout_terms');
       await page.locator('input[formcontrolname="accepted"]').check();
 
+      // Keep only response classifications. No URLs, gateway messages, IDs or session data.
+      const redirect = { checkout: 'not-observed', sdk: 'not-observed', hosted: 'not-observed' };
+      page.on('response', async response => {
+        const url = new URL(response.url());
+        if (url.origin === STAGING_ORIGIN && url.pathname === '/api/v1/public/checkout'
+            && response.request().method() === 'POST') {
+          redirect.checkout = response.status();
+          const payload = await response.json().catch(() => null);
+          if (response.ok()) {
+            redirect.sandbox = payload?.provider === 'CASHFREE' && payload?.providerCheckoutMode === 'sandbox';
+            redirect.hasSession = Boolean(payload?.providerSessionId);
+          } else {
+            const known = ['PAYMENT_PROVIDER_ERROR', 'PAYMENT_PROVIDER_UNAVAILABLE', 'INVALID_CUSTOMER_PHONE',
+              'PRICE_CHANGED', 'RATE_LIMITED', 'CHECKOUT_BUSY', 'INVALID_CART', 'SOLD_OUT', 'VALIDATION_ERROR'];
+            redirect.code = known.includes(payload?.code) ? payload.code : 'other';
+          }
+        }
+        if (url.hostname === 'sdk.cashfree.com' && response.request().resourceType() === 'script')
+          redirect.sdk = response.status();
+        if (sandboxCashfreeHost(url.hostname) && response.request().isNavigationRequest())
+          redirect.hosted = response.status();
+      });
       await setStep('click_pay_securely');
       const cashfreeNavigation = page.waitForURL((url) => sandboxCashfreeHost(url.hostname), { timeout: 60000 })
         .then(() => true)
         .catch(() => false);
       await page.getByRole('button', { name: /Pay securely/i }).click();
       await setStep('wait_for_cashfree_sandbox_redirect');
-      guard(await cashfreeNavigation, 'Cashfree sandbox checkout did not open; confirm the deployed provider is configured in sandbox mode.');
+      if (!await cashfreeNavigation) {
+        redirect.checkoutAlert = await page.locator('.checkout-error').isVisible().catch(() => false);
+        redirect.sdkReady = await page.evaluate(() => typeof window.Cashfree === 'function').catch(() => false);
+        console.log('[payment-qualification] REDIRECT_DIAGNOSTICS ' + JSON.stringify(redirect));
+        throw new QualificationError('Cashfree sandbox checkout did not open. See the sanitized redirect diagnostics.');
+      }
 
       await setStep('locate_cashfree_upi_controls');
       const upiInputSelectors = [

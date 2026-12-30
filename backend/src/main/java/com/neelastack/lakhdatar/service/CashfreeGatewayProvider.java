@@ -54,7 +54,7 @@ public class CashfreeGatewayProvider implements PaymentGatewayProvider {
      * Checkout accepts normal Indian user input such as +91 98765-43210, so normalize
      * the country/trunk prefix at the provider boundary instead of forwarding 12 digits.
      */
-    private String normalizeCustomerPhone(String value) {
+    static String normalizeCustomerPhone(String value) {
         String digits = value == null ? "" : value.replaceAll("\\D", "");
         if (digits.length() == 12 && digits.startsWith("91")) {
             digits = digits.substring(2);

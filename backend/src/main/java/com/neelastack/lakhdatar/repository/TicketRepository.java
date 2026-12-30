@@ -4,10 +4,16 @@ public interface TicketRepository extends JpaRepository<Ticket,Long>{
  interface OrderPosition {
      int getOrdinal();
      long getTotal();
+     String getSection();
+     String getIssuer();
  }
  @Query(value = """
-     select count(*) filter (where ticket_number <= :number) as ordinal, count(*) as total
-     from tickets where order_id = :orderId
+     select count(*) filter (where t.ticket_number <= :number) as ordinal, count(*) as total,
+            max(tt.name) as section, max(u.full_name) as issuer
+     from tickets t
+     left join ticket_types tt on t.ticket_number = :number and tt.id = t.ticket_type_id
+     left join users u on t.ticket_number = :number and u.id = t.issued_by_user_id
+     where t.order_id = :orderId
      """, nativeQuery = true)
  OrderPosition orderPosition(@Param("orderId") Long orderId, @Param("number") String number);
 

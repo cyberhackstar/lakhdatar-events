@@ -92,7 +92,7 @@ public class OrderService {
 
         LocalCheckout local = tx.execute(status -> createLocalCheckout(request,group));
         if (local == null) throw new ApiException(HttpStatus.CONFLICT,"CHECKOUT_INITIALIZATION_FAILED","Checkout could not be initialized");
-        CheckoutResponse response = provisionPaymentOrder(local.orderId(), local.checkoutSessionToken());
+        CheckoutResponse response = provisionPaymentOrder(local.orderId(), local.checkoutSessionToken(), local.retry());
         EnterpriseLog.info(log, "order.checkout.initialized", "event.category", "order", "order.id", local.orderId(), "payment.provider", response.provider(), "payment.amount_minor", response.amountMinorUnits(), "cart.item_count", request.items()==null?0:request.items().size(), "duration.ms", (System.nanoTime()-started)/1_000_000L);
         return response;
     }
@@ -119,16 +119,19 @@ public class OrderService {
             if(!reservations.findByOrderIdOrderByIdAsc(o.getId()).stream().allMatch(r->r.getStatus()==Enums.ReservationStatus.HELD && r.getExpiresAt().isAfter(Instant.now())))
                 throw new ApiException(HttpStatus.CONFLICT,"RESERVATION_EXPIRED","The ticket reservation for this order has expired. Start a new checkout.");
             String checkoutSessionToken = newCheckoutSessionToken();
-            o.setCheckoutSessionHash(hashCheckoutSession(checkoutSessionToken));
-            orders.saveAndFlush(o);
+            // Preserve the working session until this retry has a usable provider order.
             EnterpriseLog.info(log, "order.checkout.idempotent_reuse", "event.category", "order", "order.id", o.getId(), "order.number", o.getOrderNumber());
-            return new LocalCheckout(o.getId(), checkoutSessionToken);
+            return new LocalCheckout(o.getId(), checkoutSessionToken, true);
         }
         Event event=events.findByPublicId(request.eventId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"EVENT_NOT_FOUND","Event not found"));
         Instant now = Instant.now();
         String bookingBlock = bookingBlockCode(event, now);
         if (bookingBlock != null)
             throw new ApiException(HttpStatus.CONFLICT, bookingBlock, bookingBlockMessage(bookingBlock));
+
+        // Reject unusable Cashfree contact details before creating a hold or a payment.
+        if (event.getPaymentProvider() == Enums.PaymentProvider.CASHFREE)
+            CashfreeGatewayProvider.normalizeCustomerPhone(request.customerPhone());
 
         Map<UUID,List<String>> selections = new HashMap<>();
         Map<UUID,Integer> merged=new LinkedHashMap<>();
@@ -218,15 +221,47 @@ requestedTypes.add(new TicketTypeRequest(
         }
         Payment p=new Payment(); p.setOrderId(order.getId()); p.setAmountMinor(total); p.setCurrency(order.getCurrency()); p.setProvider(event.getPaymentProvider()); p.setStatus(Enums.PaymentStatus.CREATED); p.setRazorpayOrderState("NOT_CREATED"); p.setRazorpayOrderAttempts(0); payments.saveAndFlush(p);
         audit.log(null,"ORDER_CREATED","ORDER",order.getPublicId().toString(),null);
-        return new LocalCheckout(order.getId(), checkoutSessionToken);
+        return new LocalCheckout(order.getId(), checkoutSessionToken, false);
     }
 
     public CheckoutResponse provisionPaymentOrder(Long orderId){ EnterpriseLog.debug(log, "payment.order.provision.requested", "event.category", "payment", "order.id", orderId); return provisionPaymentOrder(orderId, null); }
 
     private CheckoutResponse provisionPaymentOrder(Long orderId, String checkoutSessionToken){
-        var lock = locks.tryAcquire("payment-order:" + orderId, java.time.Duration.ofSeconds(90));
-        if(!lock.acquired()) throw new ApiException(HttpStatus.CONFLICT,"CHECKOUT_BUSY","Checkout is being initialized; please retry");
-        try {
+        return provisionPaymentOrder(orderId, checkoutSessionToken, false);
+    }
+
+    private CheckoutResponse provisionPaymentOrder(Long orderId, String checkoutSessionToken, boolean retry) {
+        // Wait outside the database transaction. Never replay a gateway call on a busy lock.
+        long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+        int delay = 40;
+        do {
+            try (var lock = locks.tryAcquire("payment-order:" + orderId, Duration.ofSeconds(90))) {
+                if (lock.acquired()) {
+                    CheckoutResponse response = provisionLocked(orderId, checkoutSessionToken);
+                    if (retry) {
+                        tx.executeWithoutResult(status -> {
+                            Order order = orders.findByIdForUpdate(orderId).orElseThrow();
+                            if (order.getStatus()!=Enums.OrderStatus.AWAITING_PAYMENT && order.getStatus()!=Enums.OrderStatus.CREATED)
+                                throw new ApiException(HttpStatus.CONFLICT, "ORDER_CLOSED", "This order is no longer payable");
+                            order.setCheckoutSessionHash(hashCheckoutSession(checkoutSessionToken));
+                        });
+                    }
+                    return response;
+                }
+            }
+            if (!retry) break;
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            delay = Math.min(200, delay * 2);
+        } while (System.nanoTime() < deadline);
+        throw new ApiException(HttpStatus.CONFLICT,"CHECKOUT_BUSY","Checkout is being initialized; please retry");
+    }
+
+    private CheckoutResponse provisionLocked(Long orderId, String checkoutSessionToken) {
             ProviderOrderContext context = tx.execute(status -> {
                 Order o=orders.findByIdForUpdate(orderId).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"ORDER_NOT_FOUND","Order not found"));
                 Payment p=payments.findByOrderId(o.getId()).orElseThrow(()->new ApiException(HttpStatus.CONFLICT,"PAYMENT_MISSING","Payment record missing"));
@@ -368,7 +403,6 @@ requestedTypes.add(new TicketTypeRequest(
                 if(p.getProviderOrderId()==null){p.setProviderOrderId(rp.id()); if(p.getProvider()==Enums.PaymentProvider.RAZORPAY)p.setRazorpayOrderId(rp.id()); p.setProviderPublicKey(rp.publicKey());p.setProviderSessionId(rp.sessionId());p.setRazorpayOrderState("READY");paymentStateMachine.transition(p,Enums.PaymentStatus.PENDING);p.setProviderLastError(null);payments.save(p);}
             });
             return new CheckoutResponse(context.publicId().toString(),context.orderNumber(),context.provider().name(),rp.id(),rp.publicKey(),rp.sessionId(),context.amountMinor(),context.currency(),context.reservationExpiresAt(),providerCheckoutMode(context.provider()),checkoutSessionToken,props.checkout().sessionTtl().toSeconds());
-        } finally { lock.close(); }
     }
 
     public VerifyResponse verifyAndConfirm(VerifyRequest req){
@@ -991,7 +1025,7 @@ requestedTypes.add(new TicketTypeRequest(
         return baseUrl != null && baseUrl.toLowerCase(Locale.ROOT).contains("sandbox") ? "sandbox" : "production";
     }
 
-    private record LocalCheckout(Long orderId, String checkoutSessionToken){}
+    private record LocalCheckout(Long orderId, String checkoutSessionToken, boolean retry){}
     private record TicketTypeRequest(UUID publicId, Long ticketTypeId, int quantity){}
     private String newCheckoutSessionToken(){
         byte[] b=new byte[32]; secureRandom.nextBytes(b);
