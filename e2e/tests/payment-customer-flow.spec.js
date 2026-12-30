@@ -509,6 +509,20 @@ test.describe('automated staging customer payment qualification', () => {
         if (sandboxCashfreeHost(url.hostname) && response.request().isNavigationRequest())
           redirect.hosted = response.status();
       });
+      // The original browser request consumes ld_checkout. Observe it before
+      // the redirect, keeping only references in memory and never copying cookies.
+      const verifyUrl = STAGING_ORIGIN + '/api/v1/public/checkout/verify';
+      const confirmation = page.waitForResponse(async response => {
+        if (response.url() !== verifyUrl || response.request().method() !== 'POST' || response.status() !== 200) return false;
+        const body = await response.json().catch(() => null);
+        return ['CONFIRMED', 'COMPLETED'].includes(body?.status);
+      }, { timeout: 360000 }).then(async response => {
+        const body = await response.json();
+        return {
+          orderNumber: body.orderNumber, transactionId: body.transactionId,
+          ticketId: body.tickets?.length === 1 ? body.tickets[0]?.ticketId : null,
+        };
+      }).catch(() => null);
       await setStep('click_pay_securely');
       const cashfreeNavigation = page.waitForURL((url) => sandboxCashfreeHost(url.hostname), { timeout: 60000 })
         .then(() => true)
@@ -649,29 +663,9 @@ test.describe('automated staging customer payment qualification', () => {
       await setStep('repeat_verification_and_check_replay_safety');
       const providerOrderId = new URL(page.url()).searchParams.get('order_id') || '';
       guard(Boolean(providerOrderId), 'The payment result did not retain a provider order reference for verification.');
-      const verifyUrl = STAGING_ORIGIN + '/api/v1/public/checkout/verify';
-      const authorisedResults = [];
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const response = await page.request.post(verifyUrl, { data: { providerOrderId } });
-        guard(response.status() === 200, 'Authenticated repeat verification returned an unexpected HTTP status.');
-        let body;
-        try { body = await response.json(); } catch { throw new QualificationError('Authenticated repeat verification returned invalid JSON.'); }
-        authorisedResults.push(body);
-      }
-      const first = authorisedResults[0];
-      const second = authorisedResults[1];
-      const ticketIdsFromVerify = (value) => Array.isArray(value && value.tickets)
-        ? value.tickets.map((ticket) => String(ticket && ticket.ticketId || '')).filter(Boolean)
-        : [];
-      const repeatedIdsA = ticketIdsFromVerify(first);
-      const repeatedIdsB = ticketIdsFromVerify(second);
-      const confirmedA = ['CONFIRMED', 'COMPLETED'].includes(String(first.status || '').toUpperCase());
-      const confirmedB = ['CONFIRMED', 'COMPLETED'].includes(String(second.status || '').toUpperCase());
-      guard(confirmedA && confirmedB && first.orderNumber === orderNumber && second.orderNumber === orderNumber,
-        'Authenticated repeat verification did not return the same confirmed order.');
-      guard(repeatedIdsA.length === 1 && repeatedIdsB.length === 1
-        && repeatedIdsA[0] === repeatedIdsB[0],
-      'Repeated verification did not return exactly the same single ticket reference.');
+      const original = await confirmation;
+      guard(original && original.orderNumber === orderNumber && original.ticketId,
+        'The original session-bound verification did not return one ticket for the confirmed order.');
 
       const uiTicketHrefs = await page.locator('.ticket-row a[href*="/ticket/"]').evaluateAll((nodes) => nodes
         .map((node) => node.getAttribute('href') || '')
@@ -680,35 +674,37 @@ test.describe('automated staging customer payment qualification', () => {
           return match ? match[1] : '';
         })
         .filter(Boolean));
-      guard(uiTicketHrefs.length === 1 && uiTicketHrefs[0] === repeatedIdsA[0],
+      guard(uiTicketHrefs.length === 1 && uiTicketHrefs[0] === original.ticketId,
         'The confirmed result page and backend disagree about the single ticket issued.');
 
       const uiTransactionChip = page.locator('.order-chip').filter({ hasText: 'PAYMENT TRANSACTION ID' });
       const displayedTransactionId = (await uiTransactionChip.locator('strong').innerText().catch(() => '')).trim();
-      const verifiedTransactionId = String(first.transactionId || '').trim();
+      const verifiedTransactionId = String(original.transactionId || '').trim();
       guard(Boolean(displayedTransactionId) && Boolean(verifiedTransactionId)
-        && displayedTransactionId === verifiedTransactionId
-        && String(second.transactionId || '').trim() === verifiedTransactionId,
-      'The customer-visible transaction reference did not match the provider reference returned by verification.');
+        && displayedTransactionId === verifiedTransactionId,
+      'The customer-visible transaction reference did not match server verification.');
       report.facts.transactionIdDisplayedAndMatched = true;
-      await markPass('transaction_id_display', 'The displayed provider transaction ID matches repeated server-side payment verification.');
+      await markPass('transaction_id_display', 'The displayed transaction ID matches the session-bound response.');
 
+      async function assertStatusOnly(request) {
+        const response = await request.post(verifyUrl, { data: { providerOrderId } });
+        guard(response.status() === 200, 'Post-confirmation replay returned an unexpected HTTP status.');
+        const body = await response.json().catch(() => null);
+        guard(body && ['CONFIRMED', 'COMPLETED'].includes(body.status)
+          && body.orderNumber === orderNumber
+          && Array.isArray(body.tickets) && body.tickets.length === 0
+          && body.transactionId == null && !hasCredentialFields(body),
+        'Replay changed the order or exposed private payment or ticket data.');
+      }
+      await assertStatusOnly(page.request);
+      await assertStatusOnly(page.request);
       const anonymousContext = await browser.newContext({ baseURL: STAGING_ORIGIN });
       try {
-        const response = await anonymousContext.request.post(verifyUrl, { data: { providerOrderId } });
-        guard(response.status() === 200, 'Anonymous replay did not return the expected status-only response.');
-        let anonymousBody;
-        try { anonymousBody = await response.json(); } catch { throw new QualificationError('Anonymous replay returned invalid JSON.'); }
-        guard(['CONFIRMED', 'COMPLETED'].includes(String(anonymousBody.status || '').toUpperCase())
-          && anonymousBody.orderNumber === orderNumber
-          && Array.isArray(anonymousBody.tickets) && anonymousBody.tickets.length === 0
-          && (anonymousBody.transactionId === null || anonymousBody.transactionId === undefined)
-          && !hasCredentialFields(anonymousBody),
-        'Anonymous replay did not stay status-only or returned ticket access credentials.');
+        await assertStatusOnly(anonymousContext.request);
       } finally {
         await anonymousContext.close().catch(() => {});
       }
-      await markPass('replay_safety', 'Two authenticated retries are stable; an anonymous replay receives status only, with no ticket credentials.');
+      await markPass('replay_safety', 'Two browser retries after cookie clearance and one anonymous replay returned the same order status without credentials.');
 
       activeCheck = 'exactly_one_ticket';
       await setStep('verify_exactly_one_ticket_in_admin');
@@ -776,7 +772,7 @@ test.describe('automated staging customer payment qualification', () => {
         })
         .filter(Boolean));
       guard(recoveryText.includes(orderNumber) && recoveryText.includes(verifiedTransactionId)
-        && recoveryTicketHrefs.length === 1 && recoveryTicketHrefs[0] === repeatedIdsA[0],
+        && recoveryTicketHrefs.length === 1 && recoveryTicketHrefs[0] === original.ticketId,
       'Ticket recovery with the checkout email did not return the same order, transaction reference and single ticket.');
       await markPass('same_email_recovery', 'Recovery using the exact checkout email returns the same order, transaction ID and ticket.');
 
