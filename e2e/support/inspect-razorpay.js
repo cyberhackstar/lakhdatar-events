@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {adminCredentials, assertSafeTarget, makeClient, login} = require('./provision');
 
-async function inspect(run, read) {
+async function inspect(run, read, onMatch = () => {}) {
   assert.match(run, /^[1-9]\d{0,18}-[1-9]\d{0,5}$/);
   const slug = 'rzptest-' + run;
   const events = await read('admin/events/cursor?q=' + slug);
@@ -26,6 +26,8 @@ async function inspect(run, read) {
   const selected = (orders.items || orders.rows).filter(o => o.orderNumber === r.orderNumber);
   assert.ok(selected.length === 1 && selected[0].orderId);
   const receipt = await read('admin/qualification/razorpay/' + selected[0].orderId);
+  if (entries.some(e => e.entryType === 'SALE' && e.amountMinor === r.amountMinor &&
+      e.paymentId === r.paymentId && e.orderNumber === r.orderNumber && e.currency === r.currency)) onMatch();
   const captured = receipt.captured === true;
   const refunded = receipt.refunded === true;
   console.log('RZ_EVIDENCE ' + JSON.stringify({balanced,captured,refunded}));
@@ -41,6 +43,8 @@ async function main(env) {
   await inspect(env.INSPECT_RUN, async path => {
     console.log('RZ_READ ' + (path.startsWith('admin/qualification/') ? 'receipts' : path.split('?')[0].split('/').at(-1)));
     return (await client.api('GET','/api/v1/' + path,{token})).json;
+  }, () => {
+    if (env.GITHUB_OUTPUT) require('node:fs').appendFileSync(env.GITHUB_OUTPUT, 'matched=true\n');
   });
 }
 

@@ -19,3 +19,11 @@ test('rejects an unsigned or missing result', () => assert.rejects(inspect(run, 
 test('rejects another refund in the ledger', () => assert.rejects(inspect(run, reader({refundId:'other'}))));
 test('rejects duplicate requests', () => assert.rejects(inspect(run, reader({copies:2}))));
 test('rejects invalid run identifiers', () => assert.rejects(inspect('../', reader())));
+test('only a matched payment permits further staging diagnostics', async () => {
+  let matches = 0;
+  const mark = () => { matches++; };
+  await assert.rejects(inspect(run, reader({copies:2}), mark));
+  assert.equal(matches, 0);
+  await assert.rejects(inspect(run, reader({refunded:false}), mark));
+  assert.equal(matches, 1);
+});

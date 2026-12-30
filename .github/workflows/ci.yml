@@ -31,6 +31,8 @@ jobs:
           fetch-depth: 0
       - name: Verify checkout load-test target guard
         run: bash infra/loadtest/test-checkout-target-guard.sh
+      - name: Verify staging refund diagnostic boundaries
+        run: python3 infra/diagnostics/test_razorpay_refund.py
       - name: Verify checkout load failure diagnostics are bounded and sanitized
         run: bash infra/loadtest/test-checkout-load-diagnostics.sh
       - name: Verify enterprise certification evidence gate
@@ -177,6 +179,9 @@ jobs:
       - name: Self-test E2E fixture provisioning contracts
         working-directory: e2e
         run: npm run selftest
+      - name: Self-test delayed Razorpay refund inspection
+        working-directory: e2e
+        run: node --test selftest/inspect-razorpay.test.js
       - name: Verify neelaEvents stability baseline
         working-directory: frontend
         run: npm run verify:baseline
