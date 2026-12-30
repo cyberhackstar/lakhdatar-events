@@ -52,10 +52,10 @@ The deployed staging runtime must already be correctly configured with Cashfree 
 ### Run it
 
 1. Open GitHub **Actions → Staging Cashfree Payment Flow → Run workflow** and select branch `main`.
-2. Wait for the workflow result. It creates a disposable staging event and mailbox, buys one low-value (₹100) test ticket through the customer UI, and cleans up the temporary fixture and inbox.
+2. Wait for the workflow result. It creates a disposable staging event and mailbox, buys one low-value (₹100) test ticket through the customer UI, verifies delivery and recovery, refunds the same sandbox payment once, and cleans up the temporary fixture and inbox. The ledger check requires a ₹100 sale and a matching −₹100 refund within three minutes.
 3. Read **Staging Cashfree payment-flow qualification** in the run summary. Download the `staging-cashfree-payment-flow-…` artifact only if you need the sanitized JSON detail. Overall `PASS` is emitted only when all eight checks pass, including fixture and inbox cleanup; a missing prerequisite or incomplete run cannot become a pass.
 
-The payment uses Cashfree's published sandbox UPI success VPA `testsuccess@gocash` (see [Cashfree sandbox test data](https://www.cashfree.com/docs/api-reference/payments/data-to-test-integration)). It must never use live credentials or real customer orders. If Cashfree changes its hosted checkout UI or the provider blocks the automated sandbox path, the run fails with a diagnostic rather than bypassing the payment step.
+The payment uses the TEST Bank simulator or Cashfree's published sandbox UPI success VPA `testsuccess@gocash` (see [Cashfree sandbox test data](https://www.cashfree.com/docs/api-reference/payments/data-to-test-integration)). It must never use live credentials or real customer orders. If Cashfree changes its hosted checkout UI or the provider blocks the automated sandbox path, the run fails with a diagnostic rather than bypassing the payment step.
 
 The report checks provider-confirmed order state, exactly one paid ticket, customer-facing order/transaction references, a newly delivered ticket email containing both references, same-email recovery, repeated no-cookie verification replay privacy and idempotency, finance SALE-ledger amount/currency reconciliation, and cleanup. A successful staging flow is not a substitute for independent finance review, release qualification, or the protected production-readiness approval.
 

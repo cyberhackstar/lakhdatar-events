@@ -10,7 +10,7 @@ const CHECKS = [
   ['ticket_email_references', 'Ticket email contains the order number and provider transaction ID'],
   ['same_email_recovery', 'Ticket recovery succeeds with the same checkout email'],
   ['replay_safety', 'Repeated verification is idempotent and anonymous replay exposes no ticket credentials'],
-  ['ledger_reconciliation', 'Exactly one matching SALE ledger entry reconciles to the paid order'],
+  ['ledger_reconciliation', 'One sale and one matching Cashfree sandbox refund balance to zero'],
 ];
 function blankReport() {
   return {
