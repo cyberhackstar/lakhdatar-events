@@ -15,25 +15,48 @@ function check(ok) { if (!ok) throw new Error('Qualification condition failed');
 async function simulate(context, step) {
   const done = new Set();
   const controls = [
+    ['guest', /^(?:skip|skip for now|continue as guest|pay as guest|skip login)$/i],
+    ['contact', /^continue$/i],
     ['netbanking', /^net\s*banking$/i],
     ['bank', /^(?:HDFC(?: Bank)?|ICICI(?: Bank)?|State Bank of India|SBI)$/i],
     ['continue', /^(?:pay(?: now| ₹\s*100(?:\.00)?)?|continue|proceed)$/i],
     ['success', /^success$/i],
   ];
   const deadline = Date.now() + 60_000;
+  const blocked = new Set();
   while (Date.now() < deadline) {
     for (const page of context.pages()) {
       for (const frame of page.frames()) {
         if (!trusted.has(new URL(frame.url(), origin).origin)) continue;
         for (const [label, pattern] of controls) {
           if (done.has(label)) continue;
+          if (label === 'contact' && (done.has('bank') || done.has('netbanking'))) continue;
           if (label === 'bank' && !done.has('netbanking')) continue;
           if (label === 'continue' && !done.has('bank')) continue;
           if (label === 'success' && (!done.has('bank') || !/mock|bank|payment/i.test(new URL(frame.url()).pathname))) continue;
-          const visible = frame.getByText(pattern).filter({visible:true});
+          const visible = frame.getByText(pattern).or(frame.getByRole('button', {name:pattern})).filter({visible:true});
           // The simulator often lists multiple supported banks together.
-          const target = label === 'bank' ? visible.first() : visible;
-          if (await target.count() !== 1) continue;
+          const count = await visible.count();
+          if (!count) continue;
+          // During hydration the hosted modal can replace the options or briefly
+          // cover them. Probe actionability without submitting a bank request.
+          let target;
+          for (let i = 0; i < Math.min(count, 5); i++) {
+            const candidate = visible.nth(i);
+            try {
+              await candidate.click({trial:true,timeout:700});
+              target = candidate;
+              break;
+            } catch (err) {
+              if (!blocked.has(label)) {
+                blocked.add(label);
+                const reason = /intercepts pointer/.test(err.message) ? 'covered'
+                  : /not enabled/.test(err.message) ? 'disabled' : 'not-ready';
+                console.log('RZ_CONTROL',label,reason);
+              }
+            }
+          }
+          if (!target) continue;
           step(label);
           await target.click({timeout: 6000});
           done.add(label);
@@ -54,6 +77,11 @@ async function simulate(context, step) {
         contact: /contact|mobile number/i.test(text), bank: /hdfc|icici|state bank/i.test(text),
         pay: /pay now|continue|proceed/i.test(text), success: /success/i.test(text),
         error: /error|unavailable|failed/i.test(text),
+        guest: /skip|guest/i.test(text), login: /login|sign in/i.test(text),
+        otp: /enter otp|enter the otp|verification code/i.test(text),
+        captcha: /captcha|verify you are human/i.test(text),
+        buttons: [...document.querySelectorAll('button,[role=button]')].filter(b => b.getClientRects().length)
+          .map(b => (b.innerText || '').trim().match(/^(?:skip|continue|pay|proceed|net *banking|allow|confirm|close|dismiss|not now|next|okay|got it|accept|success|verify|login|view all|show all|more|select|bank|retry|search)/i)?.[0] || '-').slice(0,30),
       };
     }).catch(() => null);
     console.log('RZ_UI ' + JSON.stringify(flags));
