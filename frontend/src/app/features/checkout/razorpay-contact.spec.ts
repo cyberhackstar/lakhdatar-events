@@ -1,3 +1,5 @@
+import 'zone.js';
+import 'zone.js/testing';
 import { razorpayContact } from './razorpay-contact';
 
 describe('Razorpay prefill', () => {
