@@ -181,7 +181,7 @@ async function payWithTestBank(page, setStep, returned, failAttempt = false) {
             await setStep('select_simulated_decline_reason');
             if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
             await describeStatus();
-            const reason = /insufficient[ _-]*(?:funds|balance)|bank[ _-]*declined|declined by (?:the )?bank|invalid[ _-]*otp/i;
+            const reason = /insufficient[ _-]*(?:funds|balance)|bank[ _-]*declined?\b|transaction[ _-]*declined|declined by (?:the )?bank|invalid[ _-]*otp/i;
             const select = candidate.locator('select:visible').filter({has: candidate.locator('option', {hasText: reason})});
             if (await select.count() === 1) {
               const label = await select.locator('option', {hasText: reason}).first().innerText();
@@ -192,12 +192,17 @@ async function payWithTestBank(page, setStep, returned, failAttempt = false) {
                 .filter({visible:true});
               if (await menu.count() === 1) await menu.click({timeout: 4000});
               const choice = candidate.getByText(reason).filter({visible:true}).first();
-              if (await choice.isVisible()) await choice.click({timeout:4000});
-              else if (await menu.count() === 1) {
-                const option = candidate.locator('[role="option"]:visible, [role="listbox"] li:visible')
-                  .filter({ hasNotText: /success|pending|dropped/i }).first();
-                if (await option.isVisible()) await option.click({timeout:4000});
-              }
+              await choice.click({timeout:4000});
+            }
+            // Some failure categories require a second, category-specific code.
+            const code = candidate.getByRole('button', {name: /^(?:select|choose).*error.*code/i});
+            if (await button.isDisabled() && await code.count() === 1 && await code.isEnabled()) {
+              if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
+              await setStep('choose_test_bank_decline_code');
+              await code.click({timeout:4000});
+              const option = candidate.locator('li:visible, [role="option"]:visible')
+                .filter({hasNotText:/success|pending|dropped|select|choose/i}).first();
+              await option.click({timeout:4000});
             }
             await describeStatus();
           }
