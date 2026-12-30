@@ -895,10 +895,27 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         admin.setPasswordHash("test-only");
         admin.setRole(Enums.UserRole.ADMIN);
         var uid = users.saveAndFlush(admin).getId();
+        String credential = qr.credentialFor(passes.getFirst().getPublicId());
+        var other = event(organizer("wronggate"), "other", Enums.EventStatus.PUBLISHED, 0, "Jaipur", "Music");
+        var wrong = scanner.scan(new CheckInService.ScanRequest(credential, other.getPublicId(), uid,
+                "ADMIN", "North", UUID.randomUUID().toString()));
+        var invalid = scanner.scan(new CheckInService.ScanRequest(credential + "x", e.getPublicId(), uid,
+                "ADMIN", "North", UUID.randomUUID().toString()));
+        assertEquals(Enums.CheckInResult.WRONG_EVENT, wrong.result());
+        assertEquals(Enums.CheckInResult.INVALID, invalid.result());
+        for (var result : List.of(wrong, invalid)) {
+            assertNull(result.ticket());
+            assertNull(result.ticketType());
+            assertNull(result.issuedByName());
+            assertNull(result.ticketSource());
+            assertEquals(0, result.ticketPosition());
+            assertEquals(0, result.orderTicketCount());
+        }
         for (int i = 0; i < passes.size(); i++) {
             var scan = scanner.scan(new CheckInService.ScanRequest(qr.credentialFor(passes.get(i).getPublicId()),
                     e.getPublicId(), uid, "ADMIN", "North", UUID.randomUUID().toString()));
             assertEquals(Enums.CheckInResult.REFUNDED, scan.result());
+            assertEquals("Floor", scan.ticketType());
             assertEquals(3, scan.orderTicketCount());
             assertEquals(i + 1, scan.ticketPosition());
         }
