@@ -418,6 +418,9 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
     validateServerPaymentSafety(paymentSafety, provider, env.E2E_ENV === 'staging' ? 'staging' : 'local');
 
     // 2. Find the correct organizer; an explicit slug must exist rather than silently selecting another.
+    if (env.E2E_RUN_PAYMENT_FLOW === 'true') {
+      log('Razorpay sandbox availability: ' + (paymentSafety.razorpayMode === 'test' ? 'test' : 'not configured'));
+    }
     const orgList = (await adminCall('GET', '/api/v1/admin/organizers')).json || {};
     const organizers = Array.isArray(orgList) ? orgList : orgList.organizers || [];
     organizer = creds.organizerSlug
