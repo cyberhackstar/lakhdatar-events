@@ -75,7 +75,7 @@ for (const [index, source] of checkoutLoadScripts.entries()) {
   assert.match(source, /endsWith\('\.events\.neelastack\.com'\)/, `checkout load script ${index + 1} must also protect production event subdomains`);
 }
 const idempotencyScript = checkoutLoadScripts[2];
-assert.match(idempotencyScript, /rate:\s*4,\s*timeUnit:\s*'1s',\s*duration:\s*'1s'/, 'idempotency probe must stay below the minimum per-email limiter while issuing a concurrent burst');
+assert.match(idempotencyScript, /executor: 'per-vu-iterations', vus: 4, iterations: 1/, 'one initial checkout plus exactly four retries must fit the five-request email limit');
 assert.match(idempotencyScript, /customerName:\s*'Idempotency Load Test'/, 'idempotency retries must reuse the exact same customer name');
 assert.match(idempotencyScript, /customerEmail:\s*'idempotency-load@example\.com'/, 'idempotency retries must reuse the exact same syntactically ordinary reserved example.com test email');
 for (const [index, source] of checkoutLoadScripts.entries()) {

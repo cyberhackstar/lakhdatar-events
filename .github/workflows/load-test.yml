@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: neelastack-staging-qualification
+  cancel-in-progress: false
+
 jobs:
   load-test:
     if: github.ref == 'refs/heads/main'
