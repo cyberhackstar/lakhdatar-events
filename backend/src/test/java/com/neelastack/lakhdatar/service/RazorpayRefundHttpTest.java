@@ -1,0 +1,77 @@
+package com.neelastack.lakhdatar.service;
+
+import com.neelastack.lakhdatar.config.AppProperties;
+import com.neelastack.lakhdatar.exception.ApiException;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class RazorpayRefundHttpTest {
+    private static final String REFUND = """
+            {"id":"rfnd_1","payment_id":"pay_1","amount":500,"status":"processed","receipt":"ref-1"}
+            """;
+    private HttpServer server;
+    private RazorpayService service;
+    private final AtomicReference<String> request = new AtomicReference<>();
+    private volatile String response = REFUND;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                request.set(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath()
+                        + " " + exchange.getRequestHeaders().getFirst("X-Refund-Idempotency"));
+                exchange.getRequestBody().readAllBytes();
+                byte[] body = response.getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        var props = mock(AppProperties.class);
+        when(props.razorpay()).thenReturn(new AppProperties.Razorpay("test", "test", "test",
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", 120000, 30000, 3000, 8000));
+        service = new RazorpayService(props);
+    }
+
+    @AfterEach void stop() { server.stop(0); }
+
+    private RazorpayService.RefundRef submit() {
+        return service.refund("pay_1", 500, "test", "ref-1", "retry-key-123");
+    }
+
+    @Test void retryUsesSameKeyAndChecksResponse() {
+        for (int i = 0; i < 2; i++) {
+            assertEquals(new RazorpayService.RefundRef("rfnd_1", "processed", 500), submit());
+            assertEquals("POST /v1/payments/pay_1/refund retry-key-123", request.get());
+        }
+    }
+
+    @Test void rejectsUnrelatedOrMalformedConfirmation() {
+        for (String bad : new String[]{REFUND.replace("pay_1", "pay_2"), REFUND.replace("ref-1", "ref-2"),
+                REFUND.replace("500", "501"), REFUND.replace("rfnd_1", ""), REFUND.replace("processed", "")}) {
+            response = bad;
+            assertThrows(ApiException.class, this::submit);
+        }
+        response = REFUND;
+        assertThrows(ApiException.class, () -> service.fetchRefund("pay_1", "rfnd_2"));
+    }
+
+    @Test void rejectsIncompleteHistoryAndAllowsManualRefunds() {
+        for (String bad : new String[]{"{}", "{\"items\":[{}]}", "{\"items\":[" + REFUND.replace("pay_1","pay_2") + "]}"}) {
+            response = bad;
+            assertThrows(ApiException.class, () -> service.fetchRefundsForPayment("pay_1"));
+        }
+        response = "{\"items\":[" + REFUND.replace("\"ref-1\"", "null") + "]}";
+        assertNull(service.fetchRefundsForPayment("pay_1").getFirst().receipt());
+        response = "{\"items\":[]}";
+        assertTrue(service.fetchRefundsForPayment("pay_1").isEmpty());
+    }
+}

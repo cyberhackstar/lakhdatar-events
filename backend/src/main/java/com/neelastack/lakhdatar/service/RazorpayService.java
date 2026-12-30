@@ -90,21 +90,45 @@ public class RazorpayService {
         if (reason != null && !reason.isBlank()) body.put("notes", Map.of("reason", reason));
         body.put("receipt", receipt);
         JsonNode n = post("/payments/" + encode(paymentId) + "/refund", body, Map.of("X-Refund-Idempotency", idempotencyKey));
-        String id = n.path("id").asText(null);
-        if (id == null) throw new ApiException(HttpStatus.BAD_GATEWAY, "PAYMENT_PROVIDER_ERROR", "Payment provider did not return a refund ID");
-        return new RefundRef(id, n.path("status").asText(null), n.path("amount").asLong(-1));
+        ProviderRefund result = readRefund(n, paymentId);
+        if (result.amount() != amount || !Objects.equals(receipt, result.receipt())) {
+            throw invalidRefund();
+        }
+        return new RefundRef(result.id(), result.status(), result.amount());
     }
 
     public Optional<ProviderRefund> fetchRefund(String paymentId, String refundId) {
         JsonNode n = get("/payments/" + encode(paymentId) + "/refunds/" + encode(refundId));
-        return Optional.of(new ProviderRefund(n.path("id").asText(null), n.path("status").asText(null), n.path("amount").asLong(-1), n.path("receipt").asText(null)));
+        ProviderRefund result = readRefund(n, paymentId);
+        if (!refundId.equals(result.id())) throw invalidRefund();
+        return Optional.of(result);
     }
 
     public List<ProviderRefund> fetchRefundsForPayment(String paymentId) {
         JsonNode n = get("/payments/" + encode(paymentId) + "/refunds");
+        // Missing history cannot authorize a new refund.
+        if (n == null || !n.path("items").isArray()) throw invalidRefund();
         List<ProviderRefund> out = new ArrayList<>();
-        for (JsonNode x : n.path("items")) out.add(new ProviderRefund(x.path("id").asText(null), x.path("status").asText(null), x.path("amount").asLong(-1), x.path("receipt").asText(null)));
+        for (JsonNode item : n.path("items")) out.add(readRefund(item, paymentId));
         return out;
+    }
+
+    private ProviderRefund readRefund(JsonNode n, String paymentId) {
+        if (n == null || !paymentId.equals(n.path("payment_id").textValue())
+                || !n.path("id").isTextual() || n.path("id").asText().isBlank()
+                || !n.path("status").isTextual() || n.path("status").asText().isBlank()
+                || !n.path("amount").isIntegralNumber() || !n.path("amount").canConvertToLong()
+                || n.path("amount").longValue() <= 0
+                || (n.hasNonNull("receipt") && !n.path("receipt").isTextual())) {
+            throw invalidRefund();
+        }
+        return new ProviderRefund(n.path("id").asText(), n.path("status").asText(),
+                n.path("amount").longValue(), n.path("receipt").asText(null));
+    }
+
+    private ApiException invalidRefund() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, "PAYMENT_PROVIDER_ERROR",
+                "Razorpay refund response could not be reconciled");
     }
 
     private ProviderPayment providerPayment(JsonNode n) {
