@@ -65,6 +65,8 @@ async function fullFlow(api, env) {
     const env = mockAdminEnv(api, { ...cashfree, E2E_ENV: 'local', E2E_FIXTURE_PROFILE: 'gate-race' });
     const fixture = await provision({ baseUrl: api.url, env, log: quiet });
     try {
+      assert.equal(api.events.get(fixture.env.E2E_EVENT_ID).paymentProvider, 'RAZORPAY');
+      assert.equal(fixture.env.E2E_FIXTURE_PROVIDER, 'RAZORPAY');
       const result = await raceAdmissions(api.url, fixture.env);
       assert.strictEqual(result.admitted, 4);
       assert.strictEqual(result.replays, 4);

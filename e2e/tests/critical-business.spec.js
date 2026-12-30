@@ -36,6 +36,21 @@ test.describe('critical business APIs', () => {
     expect(second.status()).toBe(200);
     const b = await second.json();
     expect(b.orderPublicId).toBe(a.orderPublicId);
+    if (process.env.E2E_ENV === 'staging' && process.env.E2E_FIXTURE_PROVIDER === 'RAZORPAY') {
+      for (const checkout of [a, b]) {
+        expect(checkout.provider).toBe('RAZORPAY');
+        expect(checkout.amountMinorUnits).toBe(10000);
+        expect(checkout.currency).toBe('INR');
+        expect(Boolean(checkout.providerPublicKey?.startsWith('rzp_test_'))).toBe(true);
+        expect(Boolean(checkout.providerOrderId?.startsWith('order_'))).toBe(true);
+      }
+      expect(Boolean(a.orderPublicId && a.providerOrderId === b.providerOrderId)).toBe(true);
+      console.log('Razorpay test order created and reused on retry');
+      const unsigned = await request.post('/api/v1/webhooks/razorpay', { data: {}, maxRedirects: 0 });
+      expect(unsigned.status()).toBe(401);
+      expect((await unsigned.json()).code).toBe('INVALID_WEBHOOK');
+      console.log('Unsigned Razorpay webhook rejected');
+    }
   });
 
   test('a real QR credential can only be accepted once', async ({ request }) => {
