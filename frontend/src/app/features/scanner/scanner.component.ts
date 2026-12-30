@@ -28,6 +28,11 @@ import { ScanResultCode } from '../../core/api/api.models';
             } @else { Gate attendance }
             · Offline setup
           </summary>
+          @if (scanTimes.length) {
+            <p>Online responses on this device · last {{scanTimes.length}} · {{scanTimes[scanTimes.length - 1]}} ms latest
+              @if (scanTimes.length >= 20) { · 95th percentile {{p95}} ms }
+            </p>
+          }
           @if (session.counts(); as count) {
             <p>{{offline?'Last known':'Server'}} attendance · updates every 15 seconds online</p>
             <div class="gates">@for (g of count.gates; track g.gate) { <span>{{g.gate}} · {{g.accepted}}</span> }</div>
@@ -119,6 +124,12 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   private busy = false;
   private lastToken = '';
   private lastAt = 0;
+  private readonly repeatDelay = 1800;
+  readonly scanTimes: number[] = [];
+  get p95(): number {
+    const sorted = [...this.scanTimes].sort((a, b) => a - b);
+    return sorted[Math.ceil(sorted.length * 0.95) - 1] ?? 0;
+  }
   private started = false;
   private starting = false;
   private visibilityPaused = false;
@@ -191,7 +202,7 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async startScanner(): Promise<void> {
-    if (this.destroyed || this.blocked) { if (this.blocked) this.state = 'network-error'; return; }
+    if (this.destroyed || this.busy || this.manualOpen || this.blocked) { if (this.blocked) this.state = 'network-error'; return; }
     if (this.started && this.scanner) {
       this.state = 'scanning';
       this.result = null;
@@ -224,7 +235,7 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private launchScanner(): void {
-    if (this.destroyed || this.state !== 'scanning' || this.started || this.starting || this.blocked) return;
+    if (this.destroyed || this.manualOpen || this.busy || this.state !== 'scanning' || this.started || this.starting || this.blocked) return;
     this.starting = true;
     try {
       const scanner = new Html5Qrcode('qr-reader', { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose: false });
@@ -238,13 +249,12 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
         if (this.destroyed || this.blocked || this.scanner !== scanner) return;
         this.started = true;
       }).catch(() => {
-        if (this.scanner === scanner) {
-          this.scanner = undefined;
-          try { scanner.clear(); } catch { /* best effort */ }
-        }
+        if (this.scanner !== scanner) return;
+        this.scanner = undefined;
+        try { scanner.clear(); } catch { /* best effort */ }
         this.started = false;
         this.state = 'camera-error';
-      }).finally(() => { this.starting = false; });
+      }).finally(() => { if (!this.scanner || this.scanner === scanner) this.starting = false; });
     } catch {
       this.starting = false;
       this.state = 'camera-error';
@@ -254,8 +264,8 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   onScan(token: string): void {
     const normalized = token.trim();
     const now = Date.now();
-    if (this.state !== 'scanning' || this.busy || this.session.preparing() || !this.eventId || !normalized || normalized.length > 512) return;
-    if (normalized === this.lastToken && now - this.lastAt < 1800) return;
+    if (this.manualOpen || this.state !== 'scanning' || this.busy || this.session.preparing() || !this.eventId || !normalized || normalized.length > 512) return;
+    if (normalized === this.lastToken && now - this.lastAt < this.repeatDelay) return;
     this.busy = true;
     this.verifying = true;
     this.lastToken = normalized;
@@ -272,8 +282,11 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     // A lost response may still have committed. Never fall back to the cached list for this code.
     void this.session.forget(normalized);
+    const startedAt = performance.now();
     this.api.scan(this.eventId, this.gate, normalized).pipe(timeout(12000)).subscribe({
       next: response => {
+        this.scanTimes.push(Math.round(performance.now() - startedAt));
+        if (this.scanTimes.length > 100) this.scanTimes.shift();
         // Keep the live camera session. The result view hides the camera card, and resume()
         // brings it back without paying the browser getUserMedia/start-up cost again.
         if (response.result==='EVENT_CLOSED' || response.result==='STAFF_NOT_ASSIGNED') this.session.revoke();
@@ -321,7 +334,7 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
     void this.startScanner();
   }
 
-  openManual(): void { this.manualError = ''; this.manualOpen = true; void this.stopScanner(); }
+  openManual(): void { if (this.busy) return; this.manualError = ''; this.manualOpen = true; void this.stopScanner(); }
   closeManual(resumeScanner = true): void {
     this.manualOpen = false; this.manualToken = ''; this.manualError = '';
     if (resumeScanner && this.state === 'scanning' && !this.blocked && !this.destroyed) void this.startScanner();
@@ -330,6 +343,11 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
     const token = this.manualToken.trim();
     if (!token || token.length > 512) { this.manualError = 'Enter a valid ticket code.'; return; }
     if (this.blocked) { this.manualError = 'Reconnect to the server before validating a ticket.'; return; }
+    if (this.busy || this.session.preparing()) { this.manualError = 'Please wait for the current operation to finish.'; return; }
+    if (token === this.lastToken && Date.now() - this.lastAt < this.repeatDelay) {
+      this.manualError = 'This code was just scanned. Wait a moment and try again.';
+      return;
+    }
     this.closeManual(false);
     this.state='scanning';
     this.onScan(token);
