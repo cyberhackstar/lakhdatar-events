@@ -125,9 +125,27 @@ async function payWithTestBank(page, setStep, returned) {
           if (await input.inputValue() !== hint[1]) {
             throw new QualificationError('TEST Bank did not retain the displayed simulation code.');
           }
-          await setStep('submit_test_bank_confirmation');
-          // Blur triggers validation on forms that commit input on change.
+          // TEST Bank can require an explicit simulated outcome as well as the hint.
+          // A selected outcome is never evidence that the order is paid.
           await input.press('Tab');
+          if (candidate.isClosed() || returned(new URL(page.url()))
+              || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com'
+              || !await input.isVisible()) continue;
+          const success = candidate.getByText(/^success(?:ful)?$/i).filter({ visible: true });
+          const chooser = candidate.locator('[role="combobox"]:visible').or(
+            candidate.getByText(/^(?:select|choose)(?: a| the)?(?: transaction| payment| simulation| response)? (?:status|response|outcome)$/i)
+          ).filter({ visible: true });
+          if (await success.count() === 0 && await chooser.count() === 1) {
+            await setStep('open_test_bank_outcomes');
+            await chooser.click({ timeout: 4000 });
+          }
+          if (await success.first().isVisible() || await button.isDisabled()) {
+            await setStep('select_test_bank_success');
+            await success.first().waitFor({ state: 'visible', timeout: 5000 });
+            if (await success.count() !== 1 || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
+            await success.click({ timeout: 4000 });
+          }
+          await setStep('submit_test_bank_confirmation');
           try {
             await button.waitForElementState('enabled', { timeout: 5000 });
             if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com'
@@ -145,6 +163,7 @@ async function payWithTestBank(page, setStep, returned) {
           continue;
         }
       }
+      if (simulationSubmitted) continue;
       const success = await findVisibleInFrames(candidate, [
         'button:text-is("Success")', 'input[type="submit"][value="Success" i]',
         '[role="button"]:text-is("Success")', 'text=/^(simulate |payment |make )?success(ful)?( payment)?$/i',
