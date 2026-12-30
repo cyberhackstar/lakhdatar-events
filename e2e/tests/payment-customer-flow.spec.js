@@ -96,11 +96,28 @@ async function payWithTestBank(page, setStep, returned) {
   await bank.click({ timeout: 5000 });
   await setStep('wait_for_test_bank_simulator');
   let paid = false;
+  let simulationSubmitted = false;
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     if (returned(new URL(page.url()))) return true;
     for (const candidate of page.context().pages()) {
       if (!isSandboxFrame(candidate)) continue;
+      // The TEST Bank simulator displays a synthetic value in its input hint.
+      // Never query an inbox or fill a challenge on any live banking origin.
+      if (paid && !simulationSubmitted && new URL(candidate.url()).origin === 'https://payments-test.cashfree.com') {
+        const field = candidate.locator('input[placeholder^="Enter OTP " i]:visible');
+        if (await field.count() === 1) {
+          const hint = (await field.getAttribute('placeholder'))?.trim().match(/^Enter OTP ([0-9]{4,8})$/i);
+          const submit = candidate.getByRole('button', { name: /^(submit|verify|confirm)$/i });
+          if (!hint || await submit.count() !== 1) return false;
+          await setStep('confirm_test_bank_hint');
+          if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
+          await field.fill(hint[1]);
+          await submit.click({ timeout: 5000 });
+          simulationSubmitted = true;
+          continue;
+        }
+      }
       const success = await findVisibleInFrames(candidate, [
         'button:text-is("Success")', 'input[type="submit"][value="Success" i]',
         '[role="button"]:text-is("Success")', 'text=/^(simulate |payment |make )?success(ful)?( payment)?$/i',
