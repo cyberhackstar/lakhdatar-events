@@ -110,17 +110,38 @@ async function payWithTestBank(page, setStep, returned) {
           const hint = (await field.getAttribute('placeholder'))?.trim().match(/^Enter OTP ([0-9]{4,8})$/i);
           const submit = candidate.getByRole('button', { name: /^(submit|verify|confirm)$/i });
           if (!hint || await submit.count() !== 1) return false;
+          // The simulator can relabel Submit or navigate automatically on the last digit.
+          // Pin the original controls so a later screen never receives the hint or a second submit.
+          const input = await field.elementHandle();
+          const button = await submit.elementHandle();
           await setStep('confirm_test_bank_hint');
           if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
-          // Exercise the simulator's keyboard validation and wait for the
-          // original checkout page to return independently of popup navigation.
-          await field.fill('');
-          await field.pressSequentially(hint[1], { delay: 60 });
-          if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com') return false;
-          await setStep('submit_test_bank_confirmation');
-          await submit.click({ timeout: 15000, noWaitAfter: true });
-          await setStep('await_test_bank_result');
+          await input.fill('');
+          await input.type(hint[1], { delay: 60 });
           simulationSubmitted = true;
+          if (candidate.isClosed() || returned(new URL(page.url()))
+              || new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com'
+              || !await input.isVisible()) continue;
+          if (await input.inputValue() !== hint[1]) {
+            throw new QualificationError('TEST Bank did not retain the displayed simulation code.');
+          }
+          await setStep('submit_test_bank_confirmation');
+          // Blur triggers validation on forms that commit input on change.
+          await input.press('Tab');
+          try {
+            await button.waitForElementState('enabled', { timeout: 5000 });
+            if (new URL(candidate.url()).origin !== 'https://payments-test.cashfree.com'
+                || !await input.isVisible() || !await button.isVisible()) continue;
+            await button.focus();
+            await button.press('Enter', { timeout: 5000, noWaitAfter: true });
+          } catch (error) {
+            if (candidate.isClosed() || returned(new URL(page.url())) || !await input.isVisible()) continue;
+            if (error.name === 'TimeoutError' && await button.isDisabled()) {
+              throw new QualificationError('TEST Bank kept the confirmation button disabled after input validation.');
+            }
+            throw error;
+          }
+          await setStep('await_test_bank_result');
           continue;
         }
       }
