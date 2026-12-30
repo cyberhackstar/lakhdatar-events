@@ -39,7 +39,8 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
+import com.neelastack.lakhdatar.repository.VenueRepository;
+import static com.neelastack.lakhdatar.service.PassEmail.esc;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -75,6 +76,7 @@ public class TicketMailService {
     private final PaymentAttemptRepository paymentAttempts;
     private final TicketRepository tickets;
     private final EventRepository events;
+    private final VenueRepository venues;
     private final TicketMailJobRepository mailJobs;
     private final AccessTokenService accessTokens;
     private final QrCredentialService qr;
@@ -87,13 +89,13 @@ public class TicketMailService {
     private final ExecutorService worker;
 
     public TicketMailService(ObjectProvider<JavaMailSender> sender, OrderRepository orders, PaymentRepository payments, PaymentAttemptRepository paymentAttempts, TicketRepository tickets,
-                             EventRepository events, TicketMailJobRepository mailJobs,
+                             EventRepository events, VenueRepository venues, TicketMailJobRepository mailJobs,
                              AccessTokenService accessTokens, QrCredentialService qr,
                              EventAccessService eventAccess, RateLimitService rateLimits,
                              TransactionTemplate tx,
                              @Value("${app.mail.from:}") String from,
                              @Value("${app.public-base-url:}") String baseUrl) {
-        this.sender = sender; this.orders = orders; this.payments = payments; this.paymentAttempts = paymentAttempts; this.tickets = tickets; this.events = events; this.mailJobs = mailJobs;
+        this.sender = sender; this.orders = orders; this.payments = payments; this.paymentAttempts = paymentAttempts; this.tickets = tickets; this.events = events; this.venues = venues; this.mailJobs = mailJobs;
         this.accessTokens = accessTokens; this.qr = qr; this.eventAccess = eventAccess; this.rateLimits = rateLimits; this.tx = tx;
         this.from = from == null ? "" : from.trim();
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
@@ -262,7 +264,7 @@ public class TicketMailService {
             List<Ticket> live = tickets.findByOrderIdOrderByTicketNumberAsc(o.getId()).stream()
                     .filter(t -> t.getTransferredAt() == null)
                     .filter(t -> t.getStatus() == Enums.TicketStatus.ISSUED || t.getStatus() == Enums.TicketStatus.CHECKED_IN).toList();
-            if (e == null || live.isEmpty()) {
+            if (e == null || e.getStatus() == Enums.EventStatus.CANCELLED || live.isEmpty()) {
                 EnterpriseLog.warn(log, "mail.delivery.skipped", "event.category", "email", "order.id", orderId, "mail.reason", e == null ? "EVENT_NOT_FOUND" : "NO_LIVE_TICKETS");
                 return NO_TICKETS;
             }
@@ -294,36 +296,55 @@ public class TicketMailService {
                             .orElse(null);
                 }
             }
-            StringBuilder html = new StringBuilder("<div style=\"font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1a151b\">")
-                    .append("<h2 style=\"margin:0 0 8px\">").append(esc(e.getName())).append("</h2>")
-                    .append("<p><strong>neelaEvents order number:</strong> ").append(esc(o.getOrderNumber())).append("</p>");
-            if (transactionId != null) {
-                html.append("<p><strong>Payment transaction ID:</strong> ").append(esc(transactionId)).append("</p>");
-            }
-            html.append("<p>Hi ").append(esc(o.getCustomerName())).append(", here ").append(live.size() > 1 ? "are your tickets" : "is your ticket")
-                    .append(". There ").append(live.size() == 1 ? "is 1 seat" : "are ").append(live.size() == 1 ? "" : String.valueOf(live.size()) + " seats")
-                    .append(" booked in this order. Show the QR code at the gate. Each code works for one entry.</p>");
-            var sectionIds = live.stream().filter(t -> t.getSeatLabel() != null)
-                    .map(Ticket::getTicketTypeId).collect(java.util.stream.Collectors.toSet());
+            String start = PassTime.format(e.getStartsAt(), e.getTimezone());
+            String venue = e.getVenueId() == null ? "" : venues.findById(e.getVenueId())
+                    .map(v -> java.util.stream.Stream.of(v.getName(), v.getAddress(), v.getCity())
+                            .filter(part -> part != null && !part.isBlank()).collect(java.util.stream.Collectors.joining(", ")))
+                    .orElse("");
+            String intro = "Hi " + o.getCustomerName() + ", save your pass before you travel. Each unused code admits one guest. Keep this email private.";
+            StringBuilder plain = new StringBuilder(e.getName()).append("\n").append(start).append("\n")
+                    .append(venue).append("\n\n").append(intro).append("\n");
+            StringBuilder html = new StringBuilder(PassEmail.open("YOUR TICKETS", e.getName(), start))
+                    .append("<p><b>").append(esc(venue)).append("</b></p><p>").append(esc(intro)).append("</p>");
+            var sectionIds = live.stream().map(Ticket::getTicketTypeId).collect(java.util.stream.Collectors.toSet());
             var sections = new java.util.HashMap<Long,String>();
             if (!sectionIds.isEmpty()) for (Object[] row : tickets.sectionNames(sectionIds))
                 sections.put((Long) row[0], (String) row[1]);
-            List<byte[]> images = new ArrayList<>();
+            var images = new java.util.LinkedHashMap<String,byte[]>();
             for (int i = 0; i < live.size(); i++) {
                 Ticket t = live.get(i);
-                String cid = "qr" + i;
-                String uri = qr.pngDataUri(qr.credentialFor(t.getPublicId()));
-                images.add(Base64.getDecoder().decode(uri.substring(uri.indexOf(',') + 1)));
+                String name = sections.getOrDefault(t.getTicketTypeId(), "Admission")
+                        + (t.getSeatLabel() == null ? "" : " · Seat " + t.getSeatLabel());
+                String label = "PASS " + (i + 1) + " / " + live.size();
                 String link = baseUrl + "/ticket/" + t.getPublicId() + "#access=" + URLEncoder.encode(accessTokens.issue(t.getPublicId()), StandardCharsets.UTF_8);
-                html.append("<div style=\"border:1px solid #e5dfd7;border-radius:14px;padding:16px;margin:14px 0;text-align:center\">")
-                        .append("<div style=\"font-weight:700\">Ticket ").append(esc(t.getTicketNumber())).append("</div>")
-                        .append(t.getSeatLabel() == null ? "" : "<div>" + esc(sections.get(t.getTicketTypeId())) + " · Seat " + esc(t.getSeatLabel()) + "</div>")
-                        .append("<img src=\"cid:").append(cid).append("\" alt=\"Entry QR code\" width=\"220\" height=\"220\" style=\"margin:10px auto;display:block\"/>")
-                        .append("<a href=\"").append(esc(link)).append("\">Open ticket page</a></div>");
+                plain.append("\n").append(label).append(" · ").append(name).append("\n").append(t.getTicketNumber()).append("\n");
+                html.append("<div style=\"border-top:2px dashed #d5d1df;padding:22px 0;text-align:center\">")
+                        .append("<b style=\"font-size:12px;letter-spacing:2px;color:#615588\">").append(label).append("</b>")
+                        .append("<h2 style=\"margin:6px 0;font-size:21px\">").append(esc(name)).append("</h2>")
+                        .append("<div>").append(esc(t.getTicketNumber())).append("</div>");
+                if (t.getStatus() == Enums.TicketStatus.ISSUED) {
+                    String cid = "qr" + i;
+                    String uri = qr.pngDataUri(qr.credentialFor(t.getPublicId()));
+                    images.put(cid, Base64.getDecoder().decode(uri.substring(uri.indexOf(',') + 1)));
+                    html.append("<img src=\"cid:").append(cid).append("\" alt=\"Entry QR code\" width=\"220\" style=\"max-width:100%;height:auto;margin:12px auto;display:block;background:white\"/>");
+                } else {
+                    html.append("<p>Already checked in</p>");
+                    plain.append("Already checked in\n");
+                }
+                html.append(PassEmail.button(link, "Open ticket")).append("</div>");
+                plain.append(link).append("\n");
             }
-            html.append("<p style=\"font-size:12px;color:#6f6573\">Lost this email? Recover your tickets any time at ").append(esc(baseUrl)).append("/recover with your order number and email.</p></div>");
-            h.setText(html.toString(), true);
-            for (int i = 0; i < images.size(); i++) h.addInline("qr" + i, new ByteArrayResource(images.get(i)), "image/png");
+            html.append("<div style=\"background:#f4f3fa;border-radius:12px;padding:16px;font-size:14px\">")
+                    .append("<strong>neelaEvents order number:</strong> ").append(esc(o.getOrderNumber()));
+            plain.append("\nneelaEvents order number: ").append(o.getOrderNumber());
+            if (transactionId != null) {
+                html.append("<br><strong>Payment transaction ID:</strong> ").append(esc(transactionId));
+                plain.append("\nPayment transaction ID: ").append(transactionId);
+            }
+            html.append("</div><p><a href=\"").append(esc(baseUrl)).append("/recover\">Recover tickets</a> with your order number and checkout email.</p>").append(PassEmail.close());
+            plain.append("\nRecover tickets: ").append(baseUrl).append("/recover");
+            h.setText(plain.toString(), html.toString());
+            for (var image : images.entrySet()) h.addInline(image.getKey(), new ByteArrayResource(image.getValue()), "image/png");
             s.send(msg);
             EnterpriseLog.info(log, "mail.delivery.succeeded", "event.category", "email", "order.id", orderId, "ticket.count", live.size());
             return SENT;
@@ -349,35 +370,27 @@ public class TicketMailService {
 
             JavaMailSender s = sender.getIfAvailable();
             MimeMessage msg = s.createMimeMessage();
-            MimeMessageHelper h = new MimeMessageHelper(msg, false, "UTF-8");
+            MimeMessageHelper h = new MimeMessageHelper(msg, true, "UTF-8");
             h.setFrom(from);
             h.setTo(o.getCustomerEmail());
 
             boolean cancelled = job.getKind() == EventNotificationJob.Kind.CANCELLED;
             h.setSubject(cancelled ? "Important update: " + e.getName() + " has been cancelled" : "Important update: " + e.getName() + " has changed");
 
-            java.time.ZoneId zone;
-            try { zone = java.time.ZoneId.of(e.getTimezone()); } catch (Exception ignored) { zone = java.time.ZoneId.of("Asia/Kolkata"); }
-            java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", java.util.Locale.ENGLISH).withZone(zone);
-            String currentStart = e.getStartsAt() == null ? "Not available" : fmt.format(e.getStartsAt());
-            String oldStart = job.getOldStartsAt() == null ? "Not available" : fmt.format(job.getOldStartsAt());
-            String oldEnd = job.getOldEndsAt() == null ? "Not available" : fmt.format(job.getOldEndsAt());
-
-            StringBuilder html = new StringBuilder("<div style=\"font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#1a151b\">")
-                    .append("<h2 style=\"margin:0 0 12px\">").append(esc(e.getName())).append("</h2>");
-            if (cancelled) {
-                html.append("<p>Hi ").append(esc(o.getCustomerName())).append(", we’re sorry to inform you that this event has been cancelled.</p>")
-                        .append("<p>Your order <strong>").append(esc(o.getOrderNumber())).append("</strong> is no longer valid for entry. Any eligible payment refund is handled by our recovery workflow; you do not need to make another payment or submit another order.</p>");
-            } else {
-                html.append("<p>Hi ").append(esc(o.getCustomerName())).append(", the details of this event have been updated.</p>")
-                        .append("<p><strong>Current start:</strong> ").append(esc(currentStart)).append("</p>")
-                        .append("<p>Your order <strong>").append(esc(o.getOrderNumber())).append("</strong> remains the source of truth. Please open your ticket or use the recovery page before travelling to confirm the latest venue and event details.</p>")
-                        .append("<p style=\"font-size:12px;color:#6f6573\">Previous start: ").append(esc(oldStart)).append("; previous end: ").append(esc(oldEnd)).append(".</p>");
-            }
-            html.append("<p><a href=\"").append(esc(baseUrl)).append("/recover?order=").append(URLEncoder.encode(o.getOrderNumber(), StandardCharsets.UTF_8)).append("\">Open secure ticket recovery</a></p>")
-                    .append("<p style=\"font-size:12px;color:#6f6573\">This message does not contain a ticket credential. Never share passwords or one-time codes by email.</p>")
-                    .append("</div>");
-            h.setText(html.toString(), true);
+            String start = PassTime.format(e.getStartsAt(), e.getTimezone());
+            String previous = PassTime.format(job.getOldStartsAt(), e.getTimezone());
+            String previousEnd = PassTime.format(job.getOldEndsAt(), e.getTimezone());
+            String link = baseUrl + "/recover?order=" + URLEncoder.encode(o.getOrderNumber(), StandardCharsets.UTF_8);
+            String title = cancelled ? "Event cancelled" : "Event updated";
+            String copy = cancelled
+                    ? "We’re sorry this event has been cancelled. Your tickets are no longer valid for entry. Eligible refunds are processed automatically. You do not need to pay again."
+                    : "Current start: " + start + ". Open your ticket for the latest details and save a fresh copy before travelling.";
+            String note = cancelled ? "Keep your order number for your records."
+                    : "Previous start: " + previous + ". Previous end: " + previousEnd + ".";
+            String order = "Order " + o.getOrderNumber();
+            h.setText(title + " · " + e.getName() + "\n" + order + "\n" + copy + "\n" + note + "\n" + link,
+                    PassEmail.open(title, e.getName(), order) + "<p>" + esc(copy) + "</p>"
+                            + PassEmail.button(link, "Open secure recovery") + "<p>" + esc(note) + "</p>" + PassEmail.close());
             s.send(msg);
             EnterpriseLog.info(log, "event.notification.email.sent", "event.category", "email", "event.notification.kind", job.getKind().name(), "order.id", job.getOrderId());
             return SENT;
@@ -396,10 +409,5 @@ public class TicketMailService {
         if (!rateLimits.allow("ticket-resend:" + actor.userId(), 20, Duration.ofHours(1)))
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "Too many email requests. Please try again later.");
         return sendNow(o.getId());
-    }
-
-    private static String esc(String v) {
-        if (v == null) return "";
-        return v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
     }
 }

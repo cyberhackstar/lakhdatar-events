@@ -7,8 +7,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
+import com.google.zxing.client.j2se.MatrixToImageWriter;
+import com.google.zxing.common.HybridBinarizer;
+import com.google.zxing.qrcode.QRCodeReader;
+import com.google.zxing.qrcode.QRCodeWriter;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.text.PDFTextStripper;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
 import java.util.Base64;
@@ -34,7 +41,7 @@ class TicketPdfServiceTest {
                 ticketId, "TKT-000001", "ISSUED", "Guest ₹ 😀", "Enterprise Test Event",
                 Instant.parse("2026-12-01T18:30:00Z"), Instant.parse("2026-12-01T21:30:00Z"),
                 "Test Venue", "Jaipur, Rajasthan", "General", 99900L, "INR", null,
-                "ONLINE_PAYMENT", null, 1, 2, qrDataUri, brand, false);
+                "ONLINE_PAYMENT", null, 1, 2, qrDataUri, brand, false, "Asia/Kolkata");
         when(tickets.get(ticketId, "test-token")).thenReturn(view);
 
         byte[] pdf = new TicketPdfService(tickets).generate(ticketId, "test-token");
@@ -49,6 +56,12 @@ class TicketPdfServiceTest {
 
         try (PDDocument document = Loader.loadPDF(pdf)) {
             assertEquals(1, document.getNumberOfPages());
+            var page = new PDFRenderer(document).renderImage(0, 2);
+            var bitmap = new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(page)));
+            assertEquals(SAMPLE_CODE, new QRCodeReader().decode(bitmap).getText());
+            String text = new PDFTextStripper().getText(document);
+            assertTrue(text.contains("2 Dec 2026"));
+            assertFalse(text.contains("test-token"));
             int imageCount = 0;
             for (var name : document.getPage(0).getResources().getXObjectNames()) {
                 if (document.getPage(0).getResources().getXObject(name)
@@ -71,7 +84,7 @@ class TicketPdfServiceTest {
                 ticketId, "TKT-000002", "ISSUED", "Guest", "Enterprise Test Event",
                 Instant.parse("2026-12-01T18:30:00Z"), Instant.parse("2026-12-01T21:30:00Z"),
                 null, null, "General", 1000L, "INR", null, "ONLINE_PAYMENT", null,
-                1, 1, "data:image/png;base64,not-a-png", brand, false);
+                1, 1, "data:image/png;base64,not-a-png", brand, false, "Asia/Kolkata");
         when(tickets.get(ticketId, "test-token")).thenReturn(view);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
@@ -81,16 +94,12 @@ class TicketPdfServiceTest {
     }
 
 
+    private static final String SAMPLE_CODE = "SAMPLE-" + "1234567890".repeat(8);
+
     private static String pngDataUri() throws Exception {
-        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                int value = ((x / 8) + (y / 8)) % 2 == 0 ? 0x000000 : 0xFFFFFF;
-                image.setRGB(x, y, value);
-            }
-        }
+        var bits = new QRCodeWriter().encode(SAMPLE_CODE, BarcodeFormat.QR_CODE, 420, 420);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        assertTrue(ImageIO.write(image, "PNG", out));
+        MatrixToImageWriter.writeToStream(bits, "PNG", out);
         return "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
     }
 }
