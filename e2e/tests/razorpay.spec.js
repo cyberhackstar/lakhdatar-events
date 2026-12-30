@@ -1,0 +1,174 @@
+'use strict';
+
+const { test, expect } = require('@playwright/test');
+const { mailSlurpRequest } = require('../support/test-inbox');
+const { validateServerPaymentSafety } = require('../support/provision');
+const { required, bearer } = require('./helpers');
+
+const origin = 'https://staging-events.neelastack.com';
+const trusted = new Set(['https://api.razorpay.com', 'https://checkout.razorpay.com']);
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function check(ok) { if (!ok) throw new Error('Qualification condition failed'); }
+
+// Only interact with the provider's simulator after checking the server mode,
+// the exact new order, and the test public key. Never type bank credentials.
+async function simulate(context, step) {
+  const done = new Set();
+  const controls = [
+    ['netbanking', /^net\s*banking$/i],
+    ['bank', /^(?:HDFC(?: Bank)?|ICICI(?: Bank)?|State Bank of India|SBI)$/i],
+    ['continue', /^(?:pay(?: now| ₹\s*100(?:\.00)?)?|continue|proceed)$/i],
+    ['success', /^success$/i],
+  ];
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    for (const page of context.pages()) {
+      for (const frame of page.frames()) {
+        if (!trusted.has(new URL(frame.url(), origin).origin)) continue;
+        for (const [label, pattern] of controls) {
+          if (done.has(label)) continue;
+          if (label === 'bank' && !done.has('netbanking')) continue;
+          if (label === 'continue' && !done.has('bank')) continue;
+          if (label === 'success' && (!done.has('bank') || !/mock|bank|payment/i.test(new URL(frame.url()).pathname))) continue;
+          const visible = frame.getByText(pattern).filter({visible:true});
+          // The simulator often lists multiple supported banks together.
+          const target = label === 'bank' ? visible.first() : visible;
+          if (await target.count() !== 1) continue;
+          step(label);
+          await target.click({timeout: 6000});
+          done.add(label);
+          if (label === 'success') return;
+          break;
+        }
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  // Log only known UI states, never page contents, URLs, customer or payment references.
+  for (const page of context.pages()) for (const frame of page.frames()) {
+    if (!trusted.has(new URL(frame.url(), origin).origin)) continue;
+    const flags = await frame.evaluate(() => {
+      const text = document.body?.innerText || '';
+      return {
+        testMode: /test mode/i.test(text), netbanking: /net *banking/i.test(text),
+        contact: /contact|mobile number/i.test(text), bank: /hdfc|icici|state bank/i.test(text),
+        pay: /pay now|continue|proceed/i.test(text), success: /success/i.test(text),
+        error: /error|unavailable|failed/i.test(text),
+      };
+    }).catch(() => null);
+    console.log('RZ_UI ' + JSON.stringify(flags));
+  }
+  throw new Error('Hosted simulator not available');
+}
+
+if (process.env.E2E_RAZORPAY_FLOW === 'true') {
+  test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+  test.describe.configure({retries:0});
+  test('Razorpay sandbox capture, ticket, email, refund and signed receipts', async ({page, request}) => {
+    test.setTimeout(540_000);
+    page.setDefaultTimeout(20_000);
+    let current;
+    const step = name => { current = name; console.log('RZ_STAGE ' + name); };
+    let inboxId;
+    const key = required('E2E_MAILSLURP_API_KEY');
+    try {
+      step('preflight');
+      const slug = required('E2E_EVENT_SLUG');
+      const eventId = required('E2E_EVENT_ID');
+      check(process.env.E2E_ENV === 'staging' && process.env.E2E_BASE_URL === origin
+        && process.env.E2E_RUN_MUTATIONS === 'true' && process.env.E2E_FIXTURE_PROVIDER === 'RAZORPAY'
+        && /^rzptest-\d+-\d+$/.test(slug) && uuid.test(eventId));
+      const options = {headers:{Authorization:bearer('E2E_ADMIN_BEARER')}, maxRedirects:0, maxRetries:0};
+      async function read(path) {
+        const response = await request.get(origin + '/api/v1/' + path, options);
+        check(response.status() === 200);
+        return response.json();
+      }
+      async function safe() {
+        validateServerPaymentSafety(await read('admin/qualification/payment-safety'), 'RAZORPAY', 'staging');
+      }
+      await safe();
+      const inbox = await mailSlurpRequest(key,'POST','/inboxes?expiresIn=3600000');
+      inboxId = inbox.id || inbox.inboxId;
+      check(uuid.test(inboxId) && inbox.emailAddress);
+      step('select_ticket');
+      await page.goto(origin + '/events/' + slug, {waitUntil:'domcontentloaded'});
+      const group = page.getByRole('group',{name:/Quantity for E2E General/i});
+      await group.getByRole('button',{name:'Increase'}).click();
+      await expect(group.locator('output')).toHaveText('1');
+      await page.getByRole('button',{name:/Continue to checkout/i}).first().click();
+      await page.waitForURL(url => url.origin === origin && url.pathname === '/checkout');
+      await page.locator('#customerName').fill('Staging Qualification');
+      await page.locator('#customerEmail').fill(inbox.emailAddress);
+      await page.locator('#customerPhone').fill('9876543210');
+      await page.locator('input[formcontrolname="accepted"]').check();
+      step('checkout');
+      const result = page.waitForResponse(r => r.url() === origin + '/api/v1/public/checkout/verify'
+        && r.request().method() === 'POST', {timeout:130000}).then(r => r.json()).catch(() => null);
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url() === origin + '/api/v1/public/checkout' && r.request().method() === 'POST'),
+        page.getByRole('button',{name:/Pay securely/i}).click(),
+      ]);
+      const order = await response.json();
+      check(response.ok() && order.provider === 'RAZORPAY' && order.providerPublicKey?.startsWith('rzp_test_')
+        && order.providerOrderId?.startsWith('order_') && order.amountMinorUnits === 10000 && order.currency === 'INR'
+        && uuid.test(order.orderPublicId) && order.orderNumber);
+      const receipts = () => read('admin/qualification/razorpay/' + order.orderPublicId);
+      const before = await receipts();
+      check(before.captured === false && before.refunded === false);
+      step('hosted_test_bank');
+      await simulate(page.context(),step);
+      step('confirmation');
+      const paid = await result;
+      check(paid?.orderPublicId === order.orderPublicId && paid.orderNumber === order.orderNumber
+        && ['CONFIRMED','COMPLETED'].includes(paid.status) && paid.tickets?.length === 1
+        && paid.transactionId?.startsWith('pay_'));
+      const q = encodeURIComponent(order.orderNumber);
+      const ledger = async () => (await read('finance/ledger?q=' + q + '&page=0&size=100')).items
+        .filter(row => row.orderNumber === order.orderNumber);
+      step('check_sale');
+      const rows = await ledger();
+      const sale = rows[0];
+      check(rows.length === 1 && sale.entryType === 'SALE' && sale.amountMinor === 10000
+        && sale.currency === 'INR' && uuid.test(sale.paymentId));
+      const orders = await read('admin/events/' + eventId + '/orders?q=' + q + '&page=0&size=50');
+      const matches = (orders.items || orders.rows).filter(row => row.orderId === order.orderPublicId);
+      check(matches.length === 1 && matches[0].ticketCount === 1 && matches[0].orderNumber === order.orderNumber
+        && matches[0].customerEmail.toLowerCase() === inbox.emailAddress.toLowerCase());
+      step('email');
+      let delivered = false;
+      try {
+        const mail = await mailSlurpRequest(key,'GET','/waitForLatestEmail?inboxId=' + inboxId + '&timeout=120000&unreadOnly=true',undefined,140000);
+        const body = [mail.body,mail.textBody,mail.htmlBody].join(' ');
+        delivered = body.includes(order.orderNumber) && body.includes(paid.transactionId);
+      } catch { /* still refund the verified sandbox order */ }
+      console.log('RZ_EMAIL_VERIFIED ' + delivered);
+      step('single_refund');
+      await safe();
+      const refund = await request.post(origin + '/api/v1/admin/payments/' + sale.paymentId + '/refund',
+        {...options,params:{reason:'Disposable Razorpay staging qualification'}});
+      check(refund.status() === 200);
+      const payload = await refund.json();
+      check(payload.paymentId === sale.paymentId && payload.amountMinor === 10000);
+      step('reconcile');
+      let previous;
+      await expect.poll(async () => {
+        const entries = await ledger();
+        const receipt = await receipts();
+        const balanced = entries.length === 2 && entries.every(r => r.paymentId === sale.paymentId && r.currency === 'INR')
+          && entries.some(r => r.entryType === 'SALE' && r.amountMinor === 10000)
+          && entries.some(r => r.entryType === 'REFUND' && r.amountMinor === -10000 && r.refundId);
+        const state = JSON.stringify({balanced,captured:receipt.captured === true,refunded:receipt.refunded === true});
+        if (previous !== state) console.log('RZ_EVIDENCE ' + state);
+        previous = state;
+        return balanced && receipt.captured === true && receipt.refunded === true;
+      }, {timeout:180000,intervals:[5000]}).toBe(true);
+      step('verify_delivery');
+      check(delivered);
+    } catch {
+      throw new Error('Razorpay qualification failed during ' + current + '. Sensitive details suppressed.');
+    } finally {
+      if (uuid.test(inboxId)) await mailSlurpRequest(key,'DELETE','/inboxes/' + inboxId);
+    }
+  });
+}
