@@ -38,7 +38,9 @@ const hotSale = fs.readFileSync('infra/loadtest/checkout-hot-sale.js', 'utf8');
 const edgeNginx = fs.readFileSync('edge/nginx.conf', 'utf8');
 const haNginx = fs.readFileSync('infra/ha/nginx-ha.conf.example', 'utf8');
 const invariantVerifier = fs.readFileSync('infra/loadtest/verify-invariants.sh', 'utf8');
-assert.match(idempotency, /rate:\s*4,\s*timeUnit:\s*'1s',\s*duration:\s*'1s'/);
+assert.match(idempotency, /executor: 'per-vu-iterations', vus: 4, iterations: 1/);
+assert.match(idempotency, /order.providerOrderId === seed.providerOrderId/);
+assert.match(idempotency, /order.orderPublicId === seed.orderPublicId/);
 assert.match(idempotency, /customerName:\s*'Idempotency Load Test'/);
 assert.match(idempotency, /customerEmail:\s*'idempotency-load@example\.com'/);
 // Cashfree Create Order requires a 10-digit customer phone. Optional application input

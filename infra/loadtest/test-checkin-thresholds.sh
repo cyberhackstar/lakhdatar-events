@@ -12,6 +12,8 @@ const ci = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
 // Keep a meaningful latency gate, with realistic headroom for shared staging/network jitter.
 assert.match(k6, /http_req_duration:\s*\['p\(95\)<500',\s*'p\(99\)<1000'\]/,
   'check-in k6 SLO must remain p95 <500ms and p99 <1000ms');
+assert.ok(k6.includes("result === 'ACCEPTED' || result === 'ALREADY_USED'"));
+assert.ok(k6.includes("['count==1']"));
 assert.equal(manifest.checkin.http_req_duration_p95, '<500ms');
 assert.equal(manifest.checkin.http_req_duration_p99, '<1000ms');
 assert.match(k6, /checkin_contract:\s*\['rate>0\.98'\]/,

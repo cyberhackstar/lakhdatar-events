@@ -1,6 +1,7 @@
 import http from 'k6/http';
 import { check, fail } from 'k6';
-import { Rate } from 'k6/metrics';
+import exec from 'k6/execution';
+import { Counter, Rate } from 'k6/metrics';
 
 const BASE_URL = (__ENV.BASE_URL || '').replace(/\/$/, '');
 const EVENT_ID = __ENV.EVENT_ID || '';
@@ -11,7 +12,13 @@ const RATE = Number(__ENV.CHECKIN_RATE || 2);
 const DURATION = __ENV.CHECKIN_DURATION || '2m';
 
 if (!BASE_URL || !EVENT_ID || !STAFF_BEARER || TOKENS.length === 0) fail('BASE_URL, EVENT_ID, STAFF_BEARER and CHECKIN_QR_TOKENS are required.');
-if (!Number.isFinite(RATE) || RATE <= 0) fail('CHECKIN_RATE must be a positive number.');
+if (new Set(TOKENS).size !== TOKENS.length) throw new Error('Each scanner fixture must be unique.');
+if (!Number.isInteger(RATE) || RATE <= 0) fail('CHECKIN_RATE must be a positive number.');
+
+// No ticket IDs or credentials in metric names. A missing first admission must fail too.
+const admissions = TOKENS.map((_, i) => new Counter(`checkin_admitted_${i}`));
+const admissionThresholds = {};
+TOKENS.forEach((_, i) => { admissionThresholds[`checkin_admitted_${i}`] = ['count==1']; });
 
 const contract = new Rate('checkin_contract');
 const serverErrors = new Rate('checkin_server_errors');
@@ -37,6 +44,9 @@ export const options = {
     }
   },
   thresholds: {
+    ...admissionThresholds,
+    dropped_iterations: ['count==0'],
+    http_req_failed: ['rate<0.01'],
     checkin_contract: ['rate>0.98'],
     checkin_server_errors: ['rate<0.01'],
     http_req_duration: ['p(95)<500', 'p(99)<1000']
@@ -44,17 +54,23 @@ export const options = {
 };
 
 export default function () {
-  const token = TOKENS[(__ITER + __VU) % TOKENS.length];
+  const index = exec.scenario.iterationInTest % TOKENS.length;
+  const token = TOKENS[index];
   const res = http.post(`${BASE_URL}/api/v1/checkin/scan`, JSON.stringify({ eventId: EVENT_ID, gate: GATE, qrToken: token }), {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${STAFF_BEARER}` },
     tags: { endpoint: 'checkin' }
   });
-  const expected = [200, 409, 429].includes(res.status);
+  let result;
+  if (res.status === 200) {
+    try { result = res.json().result; } catch (_) { /* malformed responses fail the contract */ }
+  }
+  admissions[index].add(result === 'ACCEPTED' ? 1 : 0);
+  const expected = result === 'ACCEPTED' || result === 'ALREADY_USED';
   contract.add(expected);
   serverErrors.add(res.status >= 500);
   if (!expected && diagnosticFailures < 3) {
     diagnosticFailures += 1;
-    console.error(`[checkin] unexpected HTTP status=${res.status} apiCode=${safeErrorCode(res)}; response body and credentials omitted`);
+    console.error(`[checkin] unexpected scan response HTTP status=${res.status} apiCode=${safeErrorCode(res)}; response body and credentials omitted`);
   }
   check(res, { 'check-in endpoint returns business result': r => expected });
 }

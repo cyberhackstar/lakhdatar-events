@@ -9,7 +9,7 @@ These tests are intended for a staging environment or a dedicated load-test even
 - `thousands.js`: controlled 1,000-concurrent-user public-read qualification profile; staging/dedicated load-test only.
 - `checkout.js`: provider-order provisioning under controlled, disposable inventory.
 - `checkout-idempotency.js`: repeated concurrent requests using the same idempotency key; validates deterministic duplicate handling.
-- `checkin.js`: concurrent gate-scan pressure with issued QR credentials.
+- `checkin.js`: requires exactly one admission per fresh QR credential. Subsequent scans must report ALREADY_USED. Automatic provisioning supplies one QR for replay contention. This does not measure unique crowd throughput.
 - `ticket-pdf.js`: authenticated ticket PDF generation/download pressure.
 - `operations.js`: authenticated event operations, admin health and finance reads.
 
@@ -23,7 +23,7 @@ The catalog scenario emits three HTTP requests per iteration by default, so its 
 3. Burst catalog: 100–250 RPS for 2 minutes, depending on VM/DB sizing.
 4. Checkout: ramp from 1 → 5 → 10 RPS only on a disposable staging event/provider setup; 5xx is a hard failure.
 5. Scanner: start at 2 scans/sec (below the default 240/minute per-client application limiter), then repeat with multiple source clients or a dedicated staging rate-limit profile for 10 → 25 → 50 scans/sec.
-6. Idempotency: concurrent duplicate requests against one dedicated key; 5xx is a hard failure and at least one request must successfully create/return the shared checkout.
+6. Idempotency: one initial checkout and four retries using one key. Every retry must return the same application and provider order IDs. Allow five requests in the email rate limit window.
 7. Ticket PDF: exercise authenticated PDF generation separately because PDF rendering is CPU-bound.
 8. Thousands-user qualification: run `thousands.js` only against staging/a dedicated public event; it models approximately one public read/second per active virtual user, validates concurrency/latency, and does not create payment/orders.
 9. Operations: exercise cursor-paginated tickets/orders, dashboard/health and finance views.
@@ -86,3 +86,5 @@ This exercises the expensive checkout path at a configurable arrival rate and ac
 business/overload responses (`200/201/409/429/503`) as contract-valid. A `503` must be caused by
 intentional capacity protection or provider degradation, not hidden server errors; inspect the exported
 k6 report and application metrics before certifying a release.
+
+Run `python3 infra/loadtest/test-load-outcomes.py` from the repository root with k6 2.2.0 on PATH to exercise the scanner and retry scenarios against a local mock. This validates threshold behavior only. Run staging workflows one at a time because each uses the shared staging environment.
