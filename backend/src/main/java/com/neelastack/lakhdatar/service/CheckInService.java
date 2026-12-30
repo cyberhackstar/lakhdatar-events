@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -77,13 +76,9 @@ public class CheckInService {
         if (!t.getEventId().equals(e.getId()))
             return record(Enums.CheckInResult.WRONG_EVENT, "Ticket belongs to a different event", t, r, e.getId(), 0, 0, false);
 
-        List<Ticket> orderTickets = tickets.findByOrderIdOrderByTicketNumberAsc(t.getOrderId());
-        long orderTicketCount = orderTickets.size();
-        int ticketPosition = 0;
-        for (int i = 0; i < orderTickets.size(); i++) {
-            if (orderTickets.get(i).getId().equals(t.getId())) { ticketPosition = i + 1; break; }
-        }
-        if (ticketPosition == 0) ticketPosition = 1;
+        var position = tickets.orderPosition(t.getOrderId(), t.getTicketNumber());
+        long orderTicketCount = position.getTotal();
+        int ticketPosition = position.getOrdinal();
 
         ScanResult result = switch (t.getStatus()) {
             case CANCELLED -> record(Enums.CheckInResult.CANCELLED, "Ticket was cancelled", t, r, e.getId(), ticketPosition, orderTicketCount);

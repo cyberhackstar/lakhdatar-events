@@ -1,6 +1,16 @@
 package com.neelastack.lakhdatar.repository;
 import com.neelastack.lakhdatar.domain.Ticket; import jakarta.persistence.LockModeType; import org.springframework.data.jpa.repository.*; import org.springframework.data.repository.query.Param; import java.util.*;
 public interface TicketRepository extends JpaRepository<Ticket,Long>{
+ interface OrderPosition {
+     int getOrdinal();
+     long getTotal();
+ }
+ @Query(value = """
+     select count(*) filter (where ticket_number <= :number) as ordinal, count(*) as total
+     from tickets where order_id = :orderId
+     """, nativeQuery = true)
+ OrderPosition orderPosition(@Param("orderId") Long orderId, @Param("number") String number);
+
  @Lock(LockModeType.PESSIMISTIC_WRITE)
  @Query("select t from Ticket t where t.orderId=:orderId order by t.id")
  List<Ticket> lockForRefund(@Param("orderId") Long orderId);

@@ -106,7 +106,8 @@ class EnterpriseScaleContractTest {
         String ticketUi = read("../frontend/src/app/features/ticket/ticket.component.ts");
         String scannerUi = read("../frontend/src/app/features/scanner/scanner.component.ts");
         assertTrue(ticketService.contains("ticketPosition") && ticketService.contains("orderTicketCount"));
-        assertTrue(checkinService.contains("findByOrderIdOrderByTicketNumberAsc"));
+        assertTrue(checkinService.contains("tickets.orderPosition("));
+        assertFalse(checkinService.contains("findByOrderIdOrderByTicketNumberAsc"));
         assertTrue(controller.contains("r.ticketPosition(),r.orderTicketCount()"));
         assertTrue(ticketUi.contains("t.ticketPosition") && ticketUi.contains("t.orderTicketCount"));
         assertTrue(ticketUi.contains("booked in this order"));

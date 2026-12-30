@@ -437,14 +437,14 @@ public class RefundService {
         return Instant.now().plusSeconds(Math.min(maxSeconds, delay + jitter));
     }
 
-    private PaymentGatewayProvider.ProviderPayment selectCapturedProviderPayment(Payment payment, List<PaymentGatewayProvider.ProviderPayment> candidates) {
-        return gatewaysSelection(payment, candidates);
-    }
-
-    private PaymentGatewayProvider.ProviderPayment gatewaysSelection(Payment payment, List<PaymentGatewayProvider.ProviderPayment> candidates) {
+    static PaymentGatewayProvider.ProviderPayment selectCapturedProviderPayment(
+            Payment payment, List<PaymentGatewayProvider.ProviderPayment> candidates) {
+        String order = payment.getProviderOrderId();
+        if (order == null || order.isBlank()) return null;
         List<PaymentGatewayProvider.ProviderPayment> matches = candidates.stream()
+                .filter(x -> x != null && x.id() != null && !x.id().isBlank() && order.equals(x.orderId()))
                 .filter(x -> x.amount() == payment.getAmountMinor() && payment.getCurrency().equalsIgnoreCase(x.currency()))
-                .filter(x -> "captured".equalsIgnoreCase(x.status()) || "refunded".equalsIgnoreCase(x.status()))
+                .filter(x -> ("captured".equalsIgnoreCase(x.status()) && x.captured()) || "refunded".equalsIgnoreCase(x.status()))
                 .toList();
         if (payment.getProviderPaymentId() != null && !payment.getProviderPaymentId().isBlank()) {
             return matches.stream().filter(x -> payment.getProviderPaymentId().equals(x.id())).findFirst().orElse(null);

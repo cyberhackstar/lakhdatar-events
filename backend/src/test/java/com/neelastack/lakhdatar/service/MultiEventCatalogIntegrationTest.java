@@ -825,4 +825,83 @@ class MultiEventCatalogIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(0L,jdbc.queryForObject("select sum(amount_minor) from financial_ledger_entries where payment_id=?",Long.class,payment.getId()));
         assertEquals(0L,jdbc.queryForObject("select discrepancies from event_payment_reconciliation where event_id=?",Long.class,e.getId()));
     }
+
+    @Autowired private CheckInService scanner;
+
+    @Test void concurrentCheckoutsAndCaptureRetriesRespectCapacity() throws Exception {
+        var e = event(organizer("rush"), "rush", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
+        var t = type(e, "Floor", 10000, 4);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var successful = new java.util.ArrayList<String>();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            var ordersStarted = new java.util.ArrayList<java.util.concurrent.Future<String>>();
+            for (int i = 0; i < 24; i++) {
+                ordersStarted.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        return checkout.checkout(groupRequest(e, t, 1)).providerOrderId();
+                    } catch (ApiException ex) {
+                        assertEquals("SOLD_OUT", ex.code());
+                        return null;
+                    }
+                }));
+            }
+            start.countDown();
+            for (var attempt : ordersStarted) {
+                String id = attempt.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                if (id != null) successful.add(id);
+            }
+            assertEquals(4, new java.util.HashSet<>(successful).size());
+            assertEquals(4, successful.size());
+            assertEquals(4, types.findById(t.getId()).orElseThrow().getReservedQuantity());
+
+            var callbacks = new java.util.ArrayList<java.util.concurrent.Future<String>>();
+            for (String id : successful) {
+                var payment = payments.findByProviderOrderId(id).orElseThrow();
+                var capture = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
+                        id, 10000L, "INR", "captured", null, 0, null, true);
+                for (int copy = 0; copy < 3; copy++) {
+                    callbacks.add(pool.submit(() -> checkout.reconcileCapturedPayment(payment.getId(), capture).status()));
+                }
+            }
+            for (var callback : callbacks)
+                assertEquals("FULFILLED", callback.get(30, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        var inventory = types.findById(t.getId()).orElseThrow();
+        assertEquals(0, inventory.getReservedQuantity());
+        assertEquals(4, inventory.getSoldQuantity());
+        assertEquals(4, tickets.countByEventId(e.getId()));
+        assertEquals(40000L, jdbc.queryForObject("select sum(amount_minor) from financial_ledger_entries where event_id=?",
+                Long.class, e.getId()));
+    }
+
+    @Test void refundedGroupCannotEnterAndScannerPreservesTicketPosition() {
+        var e = event(organizer("gate"), "gate", Enums.EventStatus.PUBLISHED, 4, "Jaipur", "Music");
+        var t = type(e, "Floor", 10000, 5);
+        var started = checkout.checkout(groupRequest(e, t, 3));
+        var payment = payments.findByProviderOrderId(started.providerOrderId()).orElseThrow();
+        var capture = new PaymentGatewayProvider.ProviderPayment("test-" + UUID.randomUUID(),
+                started.providerOrderId(), 30000L, "INR", "captured", null, 0, null, true);
+        assertEquals("FULFILLED", checkout.reconcileCapturedPayment(payment.getId(), capture).status());
+        var passes = tickets.findByOrderIdOrderByTicketNumberAsc(payment.getOrderId());
+        assertEquals(3, passes.size());
+        refundService.reconcileProviderRefund(payment.getId(), "test-" + UUID.randomUUID(), "SUCCESS", 30000);
+        assertEquals("REFUNDED", checkout.reconcileCapturedPayment(payment.getId(), capture).status());
+        e.setStartsAt(Instant.now().minusSeconds(60));
+        events.saveAndFlush(e);
+        var admin = new User();
+        admin.setFullName("Gate Admin");
+        admin.setEmail(UUID.randomUUID() + "@example.org");
+        admin.setPasswordHash("test-only");
+        admin.setRole(Enums.UserRole.ADMIN);
+        var uid = users.saveAndFlush(admin).getId();
+        for (int i = 0; i < passes.size(); i++) {
+            var scan = scanner.scan(new CheckInService.ScanRequest(qr.credentialFor(passes.get(i).getPublicId()),
+                    e.getPublicId(), uid, "ADMIN", "North", UUID.randomUUID().toString()));
+            assertEquals(Enums.CheckInResult.REFUNDED, scan.result());
+            assertEquals(3, scan.orderTicketCount());
+            assertEquals(i + 1, scan.ticketPosition());
+        }
+        assertEquals(0, tickets.countByEventIdAndStatus(e.getId(), Enums.TicketStatus.CHECKED_IN));
+    }
 }
