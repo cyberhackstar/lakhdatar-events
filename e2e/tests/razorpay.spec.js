@@ -18,9 +18,9 @@ async function simulate(context, step, email) {
     ['guest', /^(?:skip|skip for now|continue as guest|pay as guest|skip login)$/i],
     ['contact', /^continue$/i],
     ['netbanking', /^net\s*banking$/i],
-    ['bank', /^(?:HDFC(?: Bank)?|ICICI(?: Bank)?|State Bank of India|SBI)$/i],
-    ['continue', /^(?:pay(?: now| ₹\s*100(?:\.00)?)?|continue|proceed)$/i],
-    ['success', /^success$/i],
+    ['bank', /^(?:HDFC|ICICI|SBI|[a-z][a-z .&()-]{1,60} bank(?: of [a-z ]+| ltd\.?)?)(?:\s*\([a-z]+\))?$/i],
+    ['continue', /^(?:pay(?: now)?(?:\s*₹\s*100(?:\.00)?)?|continue|proceed)$/i],
+    ['success', /^(?:success|simulate success)$/i],
   ];
   const deadline = Date.now() + 60_000;
   const blocked = new Set();
@@ -34,7 +34,15 @@ async function simulate(context, step, email) {
           if (label === 'bank' && !done.has('netbanking')) continue;
           if (label === 'continue' && !done.has('bank')) continue;
           if (label === 'success' && (!done.has('bank') || !/mock|bank|payment/i.test(new URL(frame.url()).pathname))) continue;
-          const visible = frame.getByText(pattern).or(frame.getByRole('button', {name:pattern})).filter({visible:true});
+          let visible = frame.getByText(pattern).or(frame.getByRole('button', {name:pattern})).filter({visible:true});
+          if (label === 'bank') {
+            // Methods and banks both use radios. Only select a labelled bank row,
+            // never a payment-method radio or an unavailable bank.
+            const bankRows = frame.locator('label').filter({has:frame.locator('input[type=radio]:enabled')})
+              .filter({hasText:/\bbank\b/i,hasNotText:/unavailable|disabled|down|other banks|net *banking|select bank/i})
+              .filter({visible:true});
+            if (await bankRows.count()) visible = bankRows;
+          }
           // The simulator often lists multiple supported banks together.
           const count = await visible.count();
           if (!count) continue;
@@ -91,7 +99,7 @@ async function simulate(context, step, email) {
         guest: /skip|guest/i.test(text), login: /login|sign in/i.test(text),
         otp: /enter otp|enter the otp|verification code/i.test(text),
         captcha: /captcha|verify you are human/i.test(text),
-        fields: [...document.querySelectorAll('input')].filter(b => b.getClientRects().length)
+        fields: [...document.querySelectorAll('input:not([type=radio])')].filter(b => b.getClientRects().length)
           .map(b => [b.type, b.value.length, b.validity.valid, b.required, b.checked]),
         hints: [...new Set((text.toLowerCase().match(/\b(incorrect|missing|required|please|valid|invalid|enter|name|email|country|number|phone|mobile|confirm|agree|india|international|address|order|details|contact|test|testmode|success|failure|failed|retry|cancel|back|select|security|code|bank|netbanking|payment|not|available|continue|proceed|now|something|went|wrong|use|other|methods|otp|sandbox|mode|cannot|pay|upi|cards|qr|mobile|unsupported|complete|declined|restricted)\b/g) || []))],
         buttons: [...document.querySelectorAll('button,[role=button]')].filter(b => b.getClientRects().length)
