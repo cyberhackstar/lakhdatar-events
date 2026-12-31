@@ -75,6 +75,7 @@ async function main() {
         E2E_BASE_URL: BASE_URL,
         E2E_FIXTURE_TAG_PREFIX: 'loadtest',
         E2E_FIXTURE_PROFILE: 'loadtest',
+        E2E_LOAD_SCANS: String(['checkin.js','suite','enterprise-gate'].includes(requested)),
       };
       const fixture = await provision({
         baseUrl: BASE_URL,
@@ -90,6 +91,15 @@ async function main() {
         generated.E2E_STAFF_PASSWORD, generated.E2E_TICKET_TOKEN, generated.E2E_QR_TOKEN,
         generated.E2E_IDEMPOTENCY_KEY, adminRefresh.email, adminRefresh.password, adminRefresh.totpSecret]) mask(value);
 
+      const codes = [generated.E2E_QR_TOKEN];
+      if (provisionEnv.E2E_LOAD_SCANS === 'true') {
+        codes.push(...JSON.parse(generated.E2E_RACE_CODES));
+        if (codes.length !== 4 || new Set(codes).size !== 4 ||
+            codes.some(value => typeof value !== 'string' || !value || /[,\s]/.test(value))) {
+          throw new Error('Expected four distinct scanner fixtures');
+        }
+        mask(codes.join(','));
+      }
       const loadEnv = {
         ...process.env,
         BASE_URL,
@@ -109,7 +119,7 @@ async function main() {
         ADMIN_REFRESH_PASSWORD: adminRefresh.password,
         ADMIN_REFRESH_TOTP_SECRET: adminRefresh.totpSecret,
         E2E_ENV: 'staging',
-        CHECKIN_QR_TOKENS: generated.E2E_QR_TOKEN,
+        CHECKIN_QR_TOKENS: codes.join(','),
         GATE: generated.E2E_GATE || 'Main Gate',
         TEST_IDEMPOTENCY_KEY: generated.E2E_IDEMPOTENCY_KEY,
         ENABLE_CHECKOUT_LOAD: 'true',

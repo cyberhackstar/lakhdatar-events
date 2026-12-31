@@ -1,7 +1,7 @@
 import { GateSession } from './gate-session';
 import { timeout } from 'rxjs';
 import { CommonModule, DatePipe } from '@angular/common';
-import { AfterViewInit, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { AfterViewInit, Component, NgZone, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
@@ -77,7 +77,7 @@ import { ScanResultCode } from '../../core/api/api.models';
 
         <div class="state-card" *ngIf="state==='network-error'">
           <div class="state-icon">×</div><h1>Unable to verify</h1>
-          <p>The validation server could not be reached. The ticket was <strong>not</strong> accepted.</p>
+          <p>The server did not confirm the result. Keep the attendee at the gate and check the ticket online before allowing entry.</p>
           <button type="button" (click)="resume()">Retry</button>
         </div>
 
@@ -120,7 +120,9 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
+  private readonly zone = inject(NgZone);
   private destroyed = false;
+  private decoderPaused = false;
   private busy = false;
   private lastToken = '';
   private lastAt = 0;
@@ -187,12 +189,16 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   };
   private visibilityHandler = (): void => {
     if (document.hidden) { this.visibilityPaused = true; void this.stopScanner(); }
-    else if (this.visibilityPaused && !this.destroyed && this.state === 'scanning' && !this.blocked) { this.visibilityPaused = false; void this.startScanner(); }
+    else if (this.visibilityPaused) {
+      this.visibilityPaused = false;
+      if (!this.destroyed && this.state === 'scanning' && !this.blocked) void this.startScanner();
+    }
   };
 
   private async stopScanner(): Promise<void> {
     const current = this.scanner;
     this.scanner = undefined;
+    this.decoderPaused = false;
     this.started = false;
     this.starting = false;
     if (current) {
@@ -204,6 +210,17 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   async startScanner(): Promise<void> {
     if (this.destroyed || this.busy || this.manualOpen || this.blocked) { if (this.blocked) this.state = 'network-error'; return; }
     if (this.started && this.scanner) {
+      if (this.decoderPaused) {
+        try {
+          const scanner = this.scanner;
+          this.zone.runOutsideAngular(() => scanner.resume());
+          this.decoderPaused = false;
+        } catch {
+          await this.stopScanner();
+          if (!this.destroyed && !this.manualOpen) this.state = 'camera-error';
+          return;
+        }
+      }
       this.state = 'scanning';
       this.result = null;
       this.message = '';
@@ -240,13 +257,23 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       const scanner = new Html5Qrcode('qr-reader', { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose: false });
       this.scanner = scanner;
-      scanner.start(
+      // Keep the recurring decode loop out of Angular. Only a usable frame needs a UI update.
+      this.zone.runOutsideAngular(() => scanner.start(
         { facingMode: 'environment' },
         { fps: 12, qrbox: { width: 280, height: 280 }, aspectRatio: 1 },
-        token => this.onScan(token),
+        token => {
+          if (this.scanner !== scanner || this.destroyed || this.busy || this.manualOpen ||
+              this.state !== 'scanning' || this.visibilityPaused || this.blocked) return;
+          this.zone.run(() => this.onScan(token));
+        },
         () => undefined
-      ).then(() => {
-        if (this.destroyed || this.blocked || this.scanner !== scanner) return;
+      )).then(() => {
+        if (this.destroyed || this.blocked || this.scanner !== scanner) {
+          // Permission can be granted after the component has already left the camera.
+          if (this.scanner === scanner) void this.stopScanner();
+          else void scanner.stop().catch(() => undefined);
+          return;
+        }
         this.started = true;
       }).catch(() => {
         if (this.scanner !== scanner) return;
@@ -264,9 +291,15 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   onScan(token: string): void {
     const normalized = token.trim();
     const now = Date.now();
-    if (this.manualOpen || this.state !== 'scanning' || this.busy || this.session.preparing() || !this.eventId || !normalized || normalized.length > 512) return;
+    if (this.destroyed || this.blocked || this.manualOpen || this.state !== 'scanning' || this.busy || this.session.preparing() || !this.eventId || !normalized || normalized.length > 512) return;
     if (normalized === this.lastToken && now - this.lastAt < this.repeatDelay) return;
     this.busy = true;
+    // Pause decoding while waiting for the server and while the result is displayed.
+    // Keep the video track alive so the next guest does not pay a camera restart cost.
+    if (this.started && this.scanner && !this.decoderPaused) {
+      try { this.scanner.pause(false); this.decoderPaused = true; }
+      catch { /* The busy and state checks still suppress duplicate frames. */ }
+    }
     this.verifying = true;
     this.lastToken = normalized;
     this.lastAt = now;
@@ -285,6 +318,7 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
     const startedAt = performance.now();
     this.api.scan(this.eventId, this.gate, normalized).pipe(timeout(12000)).subscribe({
       next: response => {
+        if (this.destroyed) return;
         this.scanTimes.push(Math.round(performance.now() - startedAt));
         if (this.scanTimes.length > 100) this.scanTimes.shift();
         // Keep the live camera session. The result view hides the camera card, and resume()
@@ -306,6 +340,7 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
         navigator.vibrate?.(response.result === 'ACCEPTED' ? 120 : [80, 60, 80]);
       },
       error: error => {
+        if (this.destroyed) return;
         this.verifying = false;
         this.busy = false;
         if (error?.status===401 || error?.status===403) this.session.revoke();
@@ -316,7 +351,15 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
         }
         if (error?.status === 403) { this.result = 'STAFF_NOT_ASSIGNED'; this.message = error?.error?.message || 'This staff account is not assigned to this event or gate.'; this.state = 'result'; return; }
         if (error?.status === 429) { this.result = 'RATE_LIMITED'; this.message = error?.error?.message || 'Too many scan attempts. Please wait a moment.'; this.state = 'result'; return; }
-        if (!error?.status) { this.session.disconnected.set(true); void this.stopScanner(); this.state = 'network-error'; this.message = 'The server could not be reached. No entry was granted.'; return; }
+        if (!error?.status || error.status >= 500) {
+          // A timeout or proxy failure can occur after commit. Never admit from a stale list.
+          this.session.revoke();
+          if (!error?.status) this.session.disconnected.set(true);
+          void this.stopScanner();
+          this.state = 'network-error';
+          this.message = 'Check the ticket online before allowing entry.';
+          return;
+        }
         this.result = (error?.error?.code as ScanResultCode) || 'INVALID';
         this.message = error?.error?.message || 'The server rejected this scan.';
         this.state = 'result';
@@ -325,6 +368,13 @@ export class ScannerComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   resume(): void {
+    if (this.busy || this.destroyed) return;
+    if (this.state === 'network-error' && this.blocked) {
+      void this.session.refresh().then(() => {
+        if (!this.destroyed && !this.blocked && this.state === 'network-error') void this.startScanner();
+      });
+      return;
+    }
     this.manualOpen = false;
     this.manualToken = '';
     this.manualError = '';

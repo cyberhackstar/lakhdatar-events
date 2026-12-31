@@ -1,5 +1,6 @@
 import 'zone.js';
 import 'zone.js/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,15 +13,18 @@ function scanner() {
   const reply = new Subject<{result: string}>();
   const scan = vi.fn(() => reply.asObservable());
   const preparing = vi.fn(() => false);
+  const disconnected = signal(false);
+  const session = {preparing, disconnected, forget:vi.fn(), revoke:vi.fn(),
+    refresh:vi.fn(async () => disconnected.set(false))};
   TestBed.configureTestingModule({providers: [
     { provide: ApiService, useValue: { scan } },
     { provide: Router, useValue: {} },
     { provide: ActivatedRoute, useValue: {} },
-    { provide: GateSession, useValue: { preparing, disconnected: () => false, forget: vi.fn() } }
+    { provide: GateSession, useValue: session }
   ]});
   const component = TestBed.runInInjectionContext(() => new ScannerComponent());
   component.eventId = 'test';
-  return { component, scan, reply, preparing };
+  return { component, scan, reply, preparing, session };
 }
 
 describe('Gate scanner', () => {
@@ -53,6 +57,52 @@ describe('Gate scanner', () => {
     preparing.mockReturnValue(false);
     component.submitManual();
     expect(scan).toHaveBeenCalledWith('test', 'Main Gate', 'ticket');
+  });
+
+  it('suspends decoding during verification and resumes the same camera once', () => {
+    const {component, scan, reply} = scanner();
+    const camera = {pause:vi.fn(), resume:vi.fn(), stop:vi.fn()};
+    Object.assign(component, {scanner:camera, started:true});
+    component.onScan('ticket-one');
+    component.resume();
+    component.onScan('ticket-two');
+    expect(camera.pause).toHaveBeenCalledWith(false);
+    expect(camera.resume).not.toHaveBeenCalled();
+    expect(scan).toHaveBeenCalledTimes(1);
+    reply.next({result:'ACCEPTED'});
+    reply.complete();
+    component.resume();
+    expect(camera.resume).toHaveBeenCalledTimes(1);
+    expect(camera.stop).not.toHaveBeenCalled();
+    expect(component.state).toBe('scanning');
+  });
+
+  it('rechecks connectivity after a lost response without replaying a scan', async () => {
+    const {component, scan, reply, session} = scanner();
+    component.onScan('ticket-one');
+    reply.error({status:0});
+    expect(component.state).toBe('network-error');
+    expect(session.revoke).toHaveBeenCalledOnce();
+    expect(component.result).toBeNull();
+    component.resume();
+    await Promise.resolve();
+    expect(session.refresh).toHaveBeenCalledOnce();
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(component.state).toBe('scanning');
+    component.ngOnDestroy();
+  });
+
+  it('does not infer an admission decision from a proxy error or a late callback', () => {
+    const {component, scan, reply, session} = scanner();
+    component.onScan('ticket-one');
+    reply.error({status:504});
+    expect(session.revoke).toHaveBeenCalledOnce();
+    expect(component.state).toBe('network-error');
+    expect(component.result).toBeNull();
+    component.ngOnDestroy();
+    component.state='scanning';
+    component.onScan('late-frame');
+    expect(scan).toHaveBeenCalledTimes(1);
   });
 
   it('uses nearest rank without reordering device timings', () => {

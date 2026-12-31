@@ -60,6 +60,20 @@ async function fullFlow(api, env) {
 }
 
 (async () => {
+  await scenario('load scanner rotates four codes and retains one separate PDF ticket', { mfa:'off' }, {}, async api => {
+    const masked = new Set();
+    const env = mockAdminEnv(api, {...cashfree, E2E_ENV:'local', E2E_FIXTURE_PROFILE:'loadtest', E2E_LOAD_SCANS:'true'});
+    const fixture = await provision({baseUrl:api.url, env, log:quiet, mask:value=>masked.add(value)});
+    try {
+      const codes = [fixture.env.E2E_QR_TOKEN, ...JSON.parse(fixture.env.E2E_RACE_CODES)];
+      assert.equal(new Set(codes).size, 4);
+      assert.ok(codes.every(code => masked.has(code)));
+      assert.ok(!codes.includes(api.tickets.get(fixture.env.E2E_TICKET_ID).qrToken));
+      const outcome = await require('../support/gate-race').raceAdmissions(api.url, fixture.env);
+      assert.strictEqual(outcome.admitted, 4);
+      assert.strictEqual(outcome.replays, 4);
+    } finally { await fixture.teardown(); }
+  });
   await scenario('concurrent admissions and attendance reconciliation', { mfa: 'off' }, {}, async api => {
     const { raceAdmissions } = require('../support/gate-race');
     const env = mockAdminEnv(api, { ...cashfree, E2E_ENV: 'local', E2E_FIXTURE_PROFILE: 'gate-race' });

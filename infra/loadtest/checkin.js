@@ -1,7 +1,7 @@
 import http from 'k6/http';
 import { check, fail } from 'k6';
 import exec from 'k6/execution';
-import { Counter, Rate } from 'k6/metrics';
+import { Counter, Rate, Trend } from 'k6/metrics';
 
 const BASE_URL = (__ENV.BASE_URL || '').replace(/\/$/, '');
 const EVENT_ID = __ENV.EVENT_ID || '';
@@ -22,6 +22,9 @@ TOKENS.forEach((_, i) => { admissionThresholds[`checkin_admitted_${i}`] = ['coun
 
 const contract = new Rate('checkin_contract');
 const serverErrors = new Rate('checkin_server_errors');
+const firstUse = new Trend('checkin_first_use', true);
+const replay = new Trend('checkin_repeat', true);
+const overBudget = new Counter('checkin_at_least_500ms');
 let diagnosticFailures = 0;
 
 function safeErrorCode(response) {
@@ -59,6 +62,7 @@ export default function () {
   const res = http.post(`${BASE_URL}/api/v1/checkin/scan`, JSON.stringify({ eventId: EVENT_ID, gate: GATE, qrToken: token }), {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${STAFF_BEARER}`,
       'X-Correlation-ID': `scan-${EVENT_ID}-${exec.scenario.iterationInTest}` },
+    redirects: 0, timeout: '12s',
     tags: { endpoint: 'checkin' }
   });
   let result;
@@ -67,6 +71,8 @@ export default function () {
   }
   admissions[index].add(result === 'ACCEPTED' ? 1 : 0);
   const expected = result === 'ACCEPTED' || result === 'ALREADY_USED';
+  if (expected) (result === 'ACCEPTED' ? firstUse : replay).add(res.timings.duration);
+  overBudget.add(res.timings.duration >= 500 ? 1 : 0);
   contract.add(expected);
   serverErrors.add(res.status >= 500);
   if (!expected && diagnosticFailures < 3) {
