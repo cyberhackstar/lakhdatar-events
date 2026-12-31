@@ -29,7 +29,29 @@ function history(rows, entries) {
   };
 }
 
-async function inspect(run, read, onMatch = () => {}) {
+// A failed sandbox sale stays failed even if its investigation is conclusive.
+async function reviewRejected(run, refunds, entries, read) {
+  const sale = entries[0];
+  if (entries.length !== 1 || sale.entryType !== 'SALE' || sale.amountMinor !== 10000 ||
+      sale.currency !== 'INR' || !sale.paymentId || !sale.orderNumber || refunds.length < 2 ||
+      refunds.length > 100 || !refunds.every(r => r.status === 'FAILED' && r.amountMinor === 10000 &&
+        r.currency === 'INR' && r.paymentId === sale.paymentId && r.orderNumber === sale.orderNumber &&
+        r.refundId) || new Set(refunds.map(r => r.refundId)).size !== refunds.length) return;
+  const result = await read('admin/qualification/razorpay/rejected/' + run);
+  assert.ok(result.failedRequests === refunds.length);
+  const output = {};
+  for (const key of ['failedRequests','held','linked','refundEvents','providerRows','refundedMinor']) {
+    assert.ok(Number.isSafeInteger(result[key]) && result[key] >= 0 && result[key] <= 10000);
+    output[key] = result[key];
+  }
+  for (const key of ['signedCapture','signedRefund','providerCaptured']) {
+    assert.ok(typeof result[key] === 'boolean');
+    output[key] = result[key];
+  }
+  console.log('RZ_REJECTED_REVIEW ' + JSON.stringify(output));
+}
+
+async function inspect(run, read, onMatch = () => {}, historical = false) {
   assert.match(run, /^[1-9]\d{0,18}-[1-9]\d{0,5}$/);
   const slug = 'rzptest-' + run;
   const events = await read('admin/events/cursor?q=' + slug);
@@ -45,6 +67,7 @@ async function inspect(run, read, onMatch = () => {}) {
     page.page !== 0 || page.totalPages > 1 || page.total !== page.items.length);
   console.log('RZ_HISTORY ' + JSON.stringify({...history(refunds, entries),truncated}));
   assert.ok(!truncated);
+  if (historical && refunds.length > 1) await reviewRejected(run, refunds, entries, read);
   assert.equal(refunds.length, 1);
   const r = refunds[0];
   assert.ok(r.amountMinor === 10000 && r.currency === 'INR' && r.paymentId && r.refundId && r.orderNumber);
@@ -76,7 +99,7 @@ async function main(env) {
     return (await client.api('GET','/api/v1/' + path,{token})).json;
   }, () => {
     if (env.GITHUB_OUTPUT) require('node:fs').appendFileSync(env.GITHUB_OUTPUT, 'matched=true\n');
-  });
+  }, true);
 }
 
 if (require.main === module) main(process.env).catch(() => {
