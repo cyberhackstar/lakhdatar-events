@@ -118,7 +118,7 @@ function makeClient(baseUrl, log) {
       const timeout = setTimeout(() => controller.abort(), 20_000);
       try {
         res = await fetch(new URL(path, baseUrl), {
-          method, headers: h, body: body === undefined ? undefined : JSON.stringify(body),
+          method, redirect: 'error', headers: h, body: body === undefined ? undefined : JSON.stringify(body),
           signal: controller.signal,
         });
       } catch (error) {
