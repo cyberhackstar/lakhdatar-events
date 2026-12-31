@@ -13,7 +13,7 @@ on:
         required: true
         default: catalog.js
         type: choice
-        options: [enterprise-gate, suite, catalog.js, burst.js, public-event.js, thousands.js, checkout.js, checkout-idempotency.js, checkin.js, ticket-pdf.js, operations.js, seo.js]
+        options: [enterprise-gate, suite, staging-review, catalog.js, burst.js, public-event.js, thousands.js, checkout.js, checkout-idempotency.js, checkin.js, ticket-pdf.js, operations.js, seo.js]
 
 permissions:
   contents: read
@@ -38,15 +38,31 @@ jobs:
           set -euo pipefail
           test "$BASE_URL" = 'https://staging-events.neelastack.com' || { echo 'Staging Load Test must target https://staging-events.neelastack.com'; exit 2; }
         shell: bash
+      - name: Check staging or run public reads with shared VM limits
+        if: inputs.test == 'thousands.js' || inputs.test == 'staging-review'
+        timeout-minutes: 20
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          SCENARIO: ${{ inputs.test }}
+          STAGING_DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          STAGING_DEPLOY_SSH_KEY: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
+          STAGING_DEPLOY_KNOWN_HOSTS: ${{ secrets.STAGING_DEPLOY_KNOWN_HOSTS }}
+          THOUSANDS_MAX_VUS: ${{ vars.LOADTEST_THOUSANDS_MAX_VUS || '1000' }}
+          THOUSANDS_RAMP: ${{ vars.LOADTEST_THOUSANDS_RAMP || '2m' }}
+          THOUSANDS_HOLD: ${{ vars.LOADTEST_THOUSANDS_HOLD || '3m' }}
+        run: bash infra/loadtest/guarded-staging.sh "$SCENARIO"
       - uses: actions/setup-node@v7
+        if: inputs.test != 'thousands.js' && inputs.test != 'staging-review'
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: e2e/package-lock.json
       - name: Install shared protected fixture provisioner dependencies
+        if: inputs.test != 'thousands.js' && inputs.test != 'staging-review'
         working-directory: e2e
         run: npm ci
       - name: Run selected staging load scenario (automatic fixtures when required)
+        if: inputs.test != 'thousands.js' && inputs.test != 'staging-review'
         env:
           BASE_URL: ${{ inputs.base_url }}
           LOADTEST_SCENARIO: ${{ inputs.test }}
@@ -76,7 +92,7 @@ jobs:
             "$K6_IMAGE" run --quiet --summary-trend-stats='med,p(95),p(99),count' \
             --summary-export=/results/checkin-edge.json - < infra/loadtest/checkin-edge.js
       - name: Upload k6 summaries
-        if: always()
+        if: always() && inputs.test != 'staging-review'
         uses: actions/upload-artifact@v4.6.2
         with:
           name: lakhdatar-k6-${{ github.run_id }}

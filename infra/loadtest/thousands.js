@@ -26,13 +26,15 @@ export const options = {
     },
   },
   thresholds: {
-    http_req_failed: ['rate<0.01'],
-    http_req_duration: ['p(95)<800', 'p(99)<1500'],
+    http_req_failed: ['rate<0.01', {threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '15s'}],
+    checks: ['rate>0.99', {threshold: 'rate>0.95', abortOnFail: true, delayAbortEval: '15s'}],
+    http_req_duration: ['p(95)<800', 'p(99)<1500', {threshold: 'p(95)<3000', abortOnFail: true, delayAbortEval: '30s'}],
   },
 };
 
 export default function () {
   const response = http.get(`${BASE_URL}${EVENT_PATH}`, {
+    timeout: '8s', redirects: 0,
     headers: { Accept: 'application/json' },
     tags: { scenario: 'thousands-public-read' },
   });

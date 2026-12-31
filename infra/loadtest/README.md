@@ -16,6 +16,23 @@ These tests are intended for a staging environment or a dedicated load-test even
 The catalog scenario emits three HTTP requests per iteration by default, so its peak is 17 iterations/second (about 51 HTTP requests/second), not 50 iterations/second. Its strict latency SLO remains p95 under 500 ms and p99 under 1,000 ms. This keeps the documented 50-RPS target honest instead of accidentally tripling the intended load. The suite intentionally uses scenario-specific arrival rates for rate-limited routes. PDF downloads default to 15 RPS (hard maximum 18 RPS); operations defaults to 4 iterations/second because each iteration emits five API requests, four of which count against the shared per-client 20 RPS edge limiter. The generic `RATE=50` applies only to the public catalog/event/SEO profiles and is never reused for PDF or operations. A 429 remains a test failure for these functional service profiles.
 - `seo.js`: robots and sitemap availability.
 
+### Checking the shared staging VM
+
+In Staging Load Test, select `staging-review` for a read-only check. The job checks the public
+policy pages, counts privileged accounts without MFA enrollment and checks whether two admins
+have enrolled. It compares 30 GET and 30 synthetic POST requests per path on the VM via
+loopback and the public staging hostname. No scanner identities or tickets enter this comparison.
+These observations do not replace the signed evidence, the recovery drill or a venue measurement.
+
+For standalone `thousands.js`, the runner now checks all five container health states,
+at least 2 GiB available memory and 4 GiB of free root disk, CPU below 65% and one-minute
+load per core below 0.8 before starting. During the ramp it stops its own k6 container on a
+failed probe, a lost host connection, CPU at or above 85%, load per core at or above 1.1,
+low memory or disk, or an unhealthy staging service. Only a SHA-pinned k6 image may run.
+This wrapper applies to the standalone scenario. Suite jobs retain their own orchestration.
+The 1% request failure and 800/1500 ms p95/p99 targets still apply. Severe errors or
+latency stop the test early. A stopped run cannot count as qualification.
+
 ### Reading a failed scanner test
 
 When a standalone `checkin.js` run fails after writing its summary, the same GitHub runner
