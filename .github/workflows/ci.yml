@@ -39,6 +39,18 @@ jobs:
         run: bash infra/certification/test-verify-enterprise-evidence.sh
       - name: Verify release qualification and production certification separation
         run: bash infra/certification/test-certification-workflow-separation.sh
+      - name: Test fresh and upgraded databases on migration or qualification changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet "$BASE_SHA" HEAD -- backend/src/main/resources/db/migration/ \
+              infra/certification/flyway-qualification.sh .github/workflows/enterprise-release-qualification.yml; then
+            echo 'No migration or database qualification changes.'
+            exit 0
+          fi
+          bash infra/certification/flyway-qualification.sh
       - name: Verify exact-SHA production readiness artifact validator
         run: python3 infra/certification/test_verify_production_readiness_artifact.py
       - name: Verify read-only R2 readiness aggregation and fail-closed evidence selection
