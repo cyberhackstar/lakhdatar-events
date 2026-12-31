@@ -2,6 +2,7 @@
 
 const { test, expect } = require('@playwright/test');
 const { mailSlurpRequest } = require('../support/test-inbox');
+const { inspect } = require('../support/inspect-razorpay');
 const { validateServerPaymentSafety } = require('../support/provision');
 const { required, bearer } = require('./helpers');
 
@@ -200,6 +201,12 @@ if (process.env.E2E_RAZORPAY_FLOW === 'true') {
       check(refund.status() === 200);
       const payload = await refund.json();
       check(payload.paymentId === sale.paymentId && payload.amountMinor === 10000);
+      // A terminal response cannot be fixed by a three-minute browser wait.
+      // Read the saved finance category and receipts without a second POST.
+      if (payload.status === 'FAILED') {
+        step('refund_rejected');
+        await inspect(slug.slice('rzptest-'.length), read);
+      }
       step('reconcile');
       let previous;
       await expect.poll(async () => {
@@ -213,6 +220,8 @@ if (process.env.E2E_RAZORPAY_FLOW === 'true') {
         previous = state;
         return balanced && receipt.captured === true && receipt.refunded === true;
       }, {timeout:180000,intervals:[5000]}).toBe(true);
+      step('verify_refund_history');
+      await inspect(slug.slice('rzptest-'.length), read);
       step('verify_delivery');
       check(delivered);
     } catch {
