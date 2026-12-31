@@ -16,6 +16,19 @@ These tests are intended for a staging environment or a dedicated load-test even
 The catalog scenario emits three HTTP requests per iteration by default, so its peak is 17 iterations/second (about 51 HTTP requests/second), not 50 iterations/second. Its strict latency SLO remains p95 under 500 ms and p99 under 1,000 ms. This keeps the documented 50-RPS target honest instead of accidentally tripling the intended load. The suite intentionally uses scenario-specific arrival rates for rate-limited routes. PDF downloads default to 15 RPS (hard maximum 18 RPS); operations defaults to 4 iterations/second because each iteration emits five API requests, four of which count against the shared per-client 20 RPS edge limiter. The generic `RATE=50` applies only to the public catalog/event/SEO profiles and is never reused for PDF or operations. A 429 remains a test failure for these functional service profiles.
 - `seo.js`: robots and sitemap availability.
 
+### Reading a failed scanner test
+
+When a standalone `checkin.js` run fails after writing its summary, the same GitHub runner
+compares GET and POST timings on the staging `/edge-health` route. NGINX answers directly.
+The comparison alternates the two methods at two total requests per second for one minute,
+with a synthetic POST body and no ticket or staff data. It writes `checkin-edge.json` separately.
+The original test stays failed and its thresholds and request counts stay unchanged.
+
+Compare `edge_post_waiting` and `edge_get_waiting` with `http_req_waiting` from `checkin.json`
+and the server's `SCAN_ORIGIN_TIMINGS`. A slow health response shows that the delay can
+occur without the check-in handler. These are consecutive samples. They cannot identify
+a particular network hop or establish response times at the venue.
+
 ## Suggested qualification stages
 
 1. Baseline: 5–10 RPS for 5 minutes.
