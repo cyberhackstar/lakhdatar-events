@@ -27,6 +27,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: staging
+    env:
+      K6_IMAGE: "grafana/k6:2.2.0@sha256:9bd01d6941fca969cb61bb57d2da5ee9b385fe2aa8881df3798c196564d6ace6"
     steps:
       - uses: actions/checkout@v7
       - name: Validate exact staging target
@@ -48,7 +50,6 @@ jobs:
         env:
           BASE_URL: ${{ inputs.base_url }}
           LOADTEST_SCENARIO: ${{ inputs.test }}
-          K6_IMAGE: "grafana/k6:2.2.0@sha256:9bd01d6941fca969cb61bb57d2da5ee9b385fe2aa8881df3798c196564d6ace6"
           E2E_STAGING_PROVISIONING_CONFIG: ${{ secrets.E2E_STAGING_PROVISIONING_CONFIG }}
           STAGING_DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
           STAGING_DEPLOY_SSH_KEY: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
@@ -65,6 +66,15 @@ jobs:
           DURATION: ${{ vars.LOADTEST_DURATION || '2m' }}
           ALLOW_PRODUCTION_CHECKOUT_LOAD: 'false'
         run: node ./infra/loadtest/auto-runner.cjs "$LOADTEST_SCENARIO"
+      - name: Compare staging edge latency after a failed check-in run
+        if: failure() && !cancelled() && inputs.test == 'checkin.js' && hashFiles('loadtest-results/checkin.json') != ''
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          # A separate process keeps the scanner thresholds, credentials and measurements isolated.
+          docker run --rm -i --net=host --user "$(id -u):$(id -g)" -v "$PWD/loadtest-results:/results" \
+            "$K6_IMAGE" run --quiet --summary-trend-stats='med,p(95),p(99),count' \
+            --summary-export=/results/checkin-edge.json - < infra/loadtest/checkin-edge.js
       - name: Upload k6 summaries
         if: always()
         uses: actions/upload-artifact@v4.6.2
