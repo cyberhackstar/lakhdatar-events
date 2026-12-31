@@ -19,7 +19,11 @@ async function inspect(run, read, onMatch = () => {}) {
     && e.orderNumber === r.orderNumber && e.currency === 'INR')
     && entries.some(e => e.entryType === 'SALE' && e.amountMinor === 10000)
     && entries.some(e => e.entryType === 'REFUND' && e.amountMinor === -10000 && e.refundId === r.refundId);
-  const allowed = ['REQUESTED','PROCESSING','COMPLETED','PENDING','PROCESSED','FAILED','CREATED'];
+  const allowed = ['REQUESTED','PROCESSING','COMPLETED','PENDING','PROCESSED','FAILED','CREATED',
+    'RZP_ACCESS_DENIED','RZP_ALREADY_REFUNDED','RZP_DISABLED','RZP_DISPUTED',
+    'RZP_DUPLICATE_RECEIPT','RZP_INVALID_AMOUNT','RZP_INVALID_INPUT','RZP_INVALID_KEY',
+    'RZP_KEY_CONFLICT','RZP_LOW_BALANCE','RZP_NOT_CAPTURED','RZP_REJECTED',
+    'RZP_UNSUPPORTED'];
   const status = value => allowed.includes(value?.toUpperCase()) ? value.toUpperCase() : 'UNKNOWN';
   console.log('RZ_REFUND ' + JSON.stringify({status:status(r.status),provider:status(r.providerStatus),balanced}));
   const orders = await read('admin/events/' + event.id + '/orders?page=0&size=50&q=' + encodeURIComponent(r.orderNumber));

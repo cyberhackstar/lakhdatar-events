@@ -90,6 +90,9 @@ public class RefundService {
         }
 
         List<Refund> existing = refunds.findAllByPaymentIdOrderByCreatedAtAscIdAsc(p.getId());
+        // System callers may race a sweep, cancellation or late capture webhook. Recheck
+        // under the payment lock so none can mint a new key for a held refund.
+        if (allowSystem && existing.stream().anyMatch(Refund::isManualReviewRequired)) return null;
         long completedMinor = existing.stream()
                 .filter(r -> r.getStatus() == Enums.RefundStatus.COMPLETED)
                 .mapToLong(Refund::getAmountMinor)
@@ -260,6 +263,11 @@ public class RefundService {
                 }
                 paymentStateMachine.transition(payment, Enums.PaymentStatus.REFUNDED);
             }
+            // An explicit retry or a late provider confirmation has settled the entire payment.
+            // Preserve the failed request and its reason. Clear only the rejected submission hold.
+            existing.stream().filter(x -> x.isManualReviewRequired() && x.getProviderRefundId() == null
+                    && x.getStatus() == Enums.RefundStatus.FAILED && x.getProviderStatus() != null
+                    && x.getProviderStatus().startsWith("RZP_")).forEach(x -> x.setManualReviewRequired(false));
             existing.stream()
                     .filter(x -> x.getProviderRefundId() == null)
                     .filter(x -> x.getStatus() == Enums.RefundStatus.PROCESSING)
@@ -407,6 +415,11 @@ public class RefundService {
             EnterpriseLog.error(log, "refund.processing.failed", ex, "event.category", "payment", "refund.id", refundId, "payment.id", payment.getId(), "error.type", ex.getClass().getSimpleName());
             tx.executeWithoutResult(s -> refunds.findByIdForUpdate(refundId).ifPresent(r -> {
                 if (!recoverable(r)) return;
+                if (ex instanceof RazorpayService.RefundRejected rejected) {
+                    // A concurrent webhook may have supplied a real linked provider refund.
+                    if (r.getProviderRefundId() != null) return;
+                    r.setProviderStatus(rejected.code());
+                }
                 r.setLastError(safeError(ex));
                 r.setLastAttemptAt(Instant.now());
                 r.setAttemptCount(r.getAttemptCount() + 1);
@@ -415,7 +428,8 @@ public class RefundService {
                                 || "REFUND_PROVIDER_ID_MISMATCH".equals(api.code())
                                 || "REFUND_EVENT_MISMATCH".equals(api.code())
                                 || "REFUND_TOTAL_EXCEEDS_PAYMENT".equals(api.code()));
-                if (nonRetryable || r.getAttemptCount() >= Math.max(1, maxAttempts)) {
+                if (ex instanceof RazorpayService.RefundRejected || nonRetryable || r.getAttemptCount() >= Math.max(1, maxAttempts)) {
+                    r.setManualReviewRequired(true);
                     r.setStatus(Enums.RefundStatus.FAILED);
                     r.setNextAttemptAt(Instant.now());
                 } else {

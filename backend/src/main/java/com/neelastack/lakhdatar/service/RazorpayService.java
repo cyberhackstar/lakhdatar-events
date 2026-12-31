@@ -151,6 +151,7 @@ public class RazorpayService {
 
     private JsonNode post(String path, Object body, Map<String,String> headers) {
         try { return send("POST", path, objectMapper.writeValueAsString(body), headers); }
+        catch (RefundRejected e) { throw e; }
         catch (Exception e) {
             EnterpriseLog.warn(log, "payment.provider.http.unavailable", "event.category", "payment", "provider", "RAZORPAY",
                     "http.method", "POST", "provider.path", path, "error.type", e.getClass().getSimpleName());
@@ -175,10 +176,62 @@ public class RazorpayService {
         }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             EnterpriseLog.warn(log, "payment.provider.http.failed", "event.category", "payment", "provider", "RAZORPAY", "http.method", method, "provider.path", path, "http.status_code", response.statusCode(), "duration.ms", durationMs);
+            if ("POST".equals(method) && path.startsWith("/payments/") && path.endsWith("/refund")) {
+                Rejection category = refundRejection(response.statusCode(), response.body());
+                if (category != null) throw new RefundRejected(category);
+            }
             throw new IllegalStateException("Razorpay HTTP " + response.statusCode());
         }
         EnterpriseLog.debug(log, "payment.provider.http.succeeded", "event.category", "payment", "provider", "RAZORPAY", "http.method", method, "provider.path", path, "http.status_code", response.statusCode(), "duration.ms", durationMs);
         return objectMapper.readTree(response.body());
+    }
+
+    // Keep the response private. Only fixed categories can reach logs, finance or the retry queue.
+    enum Rejection {
+        RZP_ACCESS_DENIED, RZP_ALREADY_REFUNDED, RZP_DISABLED,
+        RZP_DISPUTED, RZP_DUPLICATE_RECEIPT, RZP_INVALID_AMOUNT,
+        RZP_INVALID_INPUT, RZP_INVALID_KEY, RZP_KEY_CONFLICT,
+        RZP_LOW_BALANCE, RZP_NOT_CAPTURED, RZP_REJECTED,
+        RZP_UNSUPPORTED
+    }
+
+    static final class RefundRejected extends ApiException {
+        RefundRejected(Rejection category) {
+            super(HttpStatus.BAD_REQUEST, category.name(), "Razorpay refund requires review (" + category + ")");
+        }
+    }
+
+    private Rejection refundRejection(int status, String body) {
+        if (status == 401 || status == 403) return Rejection.RZP_ACCESS_DENIED;
+        if (status != 400 && status != 409 && status != 422) return null;
+        String detail = "";
+        try {
+            JsonNode error = objectMapper.readTree(body).path("error");
+            detail = (error.path("description").asText("") + " " + error.path("reason").asText(""))
+                    .toLowerCase(Locale.ROOT).replace('_', ' ');
+        } catch (java.io.IOException ignored) {
+            // Never propagate provider JSON or parser diagnostics.
+        }
+        if (status == 409) {
+            // The same request may still be executing. Keep its original key on retries.
+            return detail.contains("different request") ? Rejection.RZP_KEY_CONFLICT : null;
+        }
+        if (detail.contains("operation is in progress") || detail.contains("still in progress")
+                || detail.contains("try again later") || detail.contains("temporarily unavailable")) return null;
+        if (detail.contains("balance") || detail.contains("insufficient funds")) return Rejection.RZP_LOW_BALANCE;
+        if (detail.contains("cannot be created on your account") || detail.contains("refunds disabled")
+                || detail.contains("refunds are disabled") || detail.contains("not enabled")) return Rejection.RZP_DISABLED;
+        if (detail.contains("not supported") || detail.contains("unsupported")) return Rejection.RZP_UNSUPPORTED;
+        if (detail.contains("dispute")) return Rejection.RZP_DISPUTED;
+        if (detail.contains("already") && (detail.contains("refunded") || detail.contains("processed")))
+            return Rejection.RZP_ALREADY_REFUNDED;
+        if (detail.contains("duplicate receipt")) return Rejection.RZP_DUPLICATE_RECEIPT;
+        if (detail.contains("idempotency")) return Rejection.RZP_INVALID_KEY;
+        if (detail.contains("captured") && !detail.contains("amount")) return Rejection.RZP_NOT_CAPTURED;
+        if (detail.contains("amount")) return Rejection.RZP_INVALID_AMOUNT;
+        if (detail.contains("validation") || detail.contains("invalid") || detail.contains("not required"))
+            return Rejection.RZP_INVALID_INPUT;
+        return Rejection.RZP_REJECTED;
     }
 
     private ApiException providerException(Exception ignored) { return new ApiException(HttpStatus.BAD_GATEWAY, "PAYMENT_PROVIDER_UNAVAILABLE", "Payment provider is temporarily unavailable"); }
