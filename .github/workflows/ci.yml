@@ -31,6 +31,11 @@ jobs:
           fetch-depth: 0
       - name: Verify checkout load-test target guard
         run: bash infra/loadtest/test-checkout-target-guard.sh
+      - name: Test staging host limits and read-only diagnostics
+        run: |
+          bash -n infra/loadtest/guarded-staging.sh
+          node --input-type=module --check < infra/loadtest/thousands.js
+          python3 infra/loadtest/test_staging_host.py
       - name: Verify staging refund diagnostic boundaries
         run: python3 infra/diagnostics/test_razorpay_refund.py
       - name: Verify checkout load failure diagnostics are bounded and sanitized
