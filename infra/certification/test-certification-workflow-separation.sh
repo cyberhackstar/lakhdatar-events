@@ -15,6 +15,24 @@ const haProduction = read('.github/workflows/production-ha.yml');
 const validator = read('infra/certification/verify-enterprise-evidence.sh');
 const singleNodeValidator = read('infra/certification/verify-single-node-readiness.sh');
 
+// A workflow-level schema version can drift from the release being qualified.
+// Keep the upgrade starting point fixed and let the checked-out release define the target.
+const database = qualification.match(/^  database:\s*\n([\s\S]*?)(?=^  [\w-]+:)/m)?.[1];
+assert.ok(database, 'missing database qualification job');
+assert.match(database, /ref: \$\{\{ inputs\.release_sha \}\}/);
+assert.match(database, /UPGRADE_BASELINE_MIGRATION: ['"]?31['"]?\s*$/m);
+assert.match(database, /run: bash \.\/infra\/certification\/flyway-qualification\.sh/);
+assert.doesNotMatch(qualification, /^\s*EXPECTED_LATEST_MIGRATION\s*:/m,
+  'let the Flyway verifier derive the target from the selected release');
+
+// Detect missing or duplicate historical migrations before starting a staging run.
+const versions = fs.readdirSync('backend/src/main/resources/db/migration')
+  .map(name => /^V(\d+)__.+\.sql$/.exec(name))
+  .filter(Boolean).map(match => Number(match[1])).sort((a, b) => a - b);
+assert.ok(versions.at(-1) >= 54, 'migration history must include at least V1 through V54');
+assert.deepEqual(versions, versions.map((_, index) => index + 1),
+  'expected one migration per version from V1 to the latest release migration');
+
 // Ordinary qualification must cover application/release gates without requiring external operational attestation.
 assert.doesNotMatch(qualification, /^  enterprise-evidence:/m, 'operational evidence gate must live in the separate certification workflow');
 assert.match(qualification, /needs: \[backend, frontend, database, staging-release-identity, browser-e2e, load, dast\]/);
