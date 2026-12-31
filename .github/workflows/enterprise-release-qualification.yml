@@ -134,7 +134,7 @@ jobs:
         env:
           POSTGRES_IMAGE: "${{ vars.POSTGRES_CERTIFICATION_IMAGE || 'postgres:17-alpine@sha256:f02121de6f74d30d8a94cd1d9584125e2178d7e6c377d8130112d4e52d867995' }}"
           FLYWAY_IMAGE: "${{ vars.FLYWAY_CERTIFICATION_IMAGE || 'flyway/flyway:13.8.0-alpine@sha256:533745f3b566788a3ba7e5bb238a4596cf96a3a4c4531b5efca20962ef5ff3b8' }}"
-          EXPECTED_LATEST_MIGRATION: '41'
+          # flyway-qualification.sh reads the latest version from the checked-out release.
           UPGRADE_BASELINE_MIGRATION: '31'
         run: bash ./infra/certification/flyway-qualification.sh
       - name: Upload database evidence

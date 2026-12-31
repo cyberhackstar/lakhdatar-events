@@ -6,7 +6,7 @@ This release is **enterprise-scale ready at the application architecture level**
 
 - Maven `clean verify` must pass with the complete integration-test profile.
 - Angular production build, unit tests, and browser E2E must pass; no release may certify with checkout/check-in E2E omitted.
-- All Flyway migrations V1–V41 must validate on a fresh database and an upgraded production-like database; the certification workflow executes both paths and retains the evidence artifact.
+- The database job reads the latest Flyway migration from the selected release. Both a fresh database and a database upgraded from V31 must reach that version with no failed migrations. The job validates both schemas, reruns migration on the upgraded database and retains the results.
 - Payment provider contract tests must cover Razorpay and Cashfree, including delayed/duplicate webhook recovery and failed-refund retry.
 - Ticket issuance and check-in concurrency tests must pass.
 - Public ticket PDF access must reject missing/invalid credentials.
