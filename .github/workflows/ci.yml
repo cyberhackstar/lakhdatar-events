@@ -198,7 +198,7 @@ jobs:
         run: npm run selftest
       - name: Self-test delayed Razorpay refund inspection
         working-directory: e2e
-        run: node --test selftest/inspect-razorpay.test.js
+        run: node --test selftest/inspect-razorpay.test.js selftest/recover-razorpay.test.js
       - name: Verify neelaEvents stability baseline
         working-directory: frontend
         run: npm run verify:baseline

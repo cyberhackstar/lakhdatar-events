@@ -49,9 +49,10 @@ async function reviewRejected(run, refunds, entries, read) {
     output[key] = result[key];
   }
   console.log('RZ_REJECTED_REVIEW ' + JSON.stringify(output));
+  return output;
 }
 
-async function inspect(run, read, onMatch = () => {}, historical = false) {
+async function snapshot(run, read) {
   assert.match(run, /^[1-9]\d{0,18}-[1-9]\d{0,5}$/);
   const slug = 'rzptest-' + run;
   const events = await read('admin/events/cursor?q=' + slug);
@@ -67,9 +68,26 @@ async function inspect(run, read, onMatch = () => {}, historical = false) {
     page.page !== 0 || page.totalPages > 1 || page.total !== page.items.length);
   console.log('RZ_HISTORY ' + JSON.stringify({...history(refunds, entries),truncated}));
   assert.ok(!truncated);
-  if (historical && refunds.length > 1) await reviewRejected(run, refunds, entries, read);
-  assert.equal(refunds.length, 1);
-  const r = refunds[0];
+  return {event, refunds, entries};
+}
+
+async function inspect(run, read, onMatch = () => {}, historical = false) {
+  const {event, refunds, entries} = await snapshot(run, read);
+  let r = refunds[0];
+  if (historical && refunds.length > 1) {
+    await reviewRejected(run, refunds, entries, read);
+    // Only a historical inspection may contain failed attempts preceding a single settlement.
+    // New checkout qualification below remains strict about exactly one request.
+    const completed = refunds.filter(x => x.status === 'COMPLETED');
+    assert.equal(completed.length, 1);
+    r = completed[0];
+    assert.ok(refunds.every(x => x.refundId && x.paymentId === r.paymentId &&
+      x.amountMinor === r.amountMinor && x.currency === r.currency && x.orderNumber === r.orderNumber &&
+      (x === r || x.status === 'FAILED')));
+    assert.equal(new Set(refunds.map(x => x.refundId)).size, refunds.length);
+  } else {
+    assert.equal(refunds.length, 1);
+  }
   assert.ok(r.amountMinor === 10000 && r.currency === 'INR' && r.paymentId && r.refundId && r.orderNumber);
   const balanced = entries.length === 2 && entries.every(e => e.paymentId === r.paymentId
     && e.orderNumber === r.orderNumber && e.currency === 'INR')
@@ -86,6 +104,7 @@ async function inspect(run, read, onMatch = () => {}, historical = false) {
   const refunded = receipt.refunded === true;
   console.log('RZ_EVIDENCE ' + JSON.stringify({balanced,captured,refunded}));
   assert.ok(r.status === 'COMPLETED' && balanced && captured && refunded);
+  return {paymentId:r.paymentId, requests:refunds.length};
 }
 
 async function main(env) {
@@ -106,4 +125,4 @@ if (require.main === module) main(process.env).catch(() => {
   console.error('Razorpay inspection failed or incomplete. Sensitive details suppressed.');
   process.exitCode = 1;
 });
-module.exports = {inspect, history};
+module.exports = {inspect, history, snapshot, reviewRejected};
