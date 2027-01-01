@@ -10,6 +10,14 @@ const k6 = fs.readFileSync('infra/loadtest/checkin.js', 'utf8');
 const manifest = JSON.parse(fs.readFileSync('infra/loadtest/k6-thresholds.json', 'utf8'));
 const ci = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
 const load = fs.readFileSync('.github/workflows/load-test.yml', 'utf8');
+const nginx = fs.readFileSync('edge/nginx.conf', 'utf8');
+const route = nginx.split('location = /api/v1/checkin/scan {')[1].split('\n    }')[0];
+for (const rule of ['if ($is_monitor_host = 1) { return 404; }', 'limit_req zone=public_api burst=40 nodelay;',
+                    'proxy_pass http://backend_upstream;', 'proxy_buffering on;', 'proxy_cache off;', 'proxy_next_upstream off;']) {
+  assert.ok(route.includes(rule), rule);
+}
+assert.ok(k6.includes('redirects: 0'));
+assert.ok(k6.includes('checkin_first_use') && k6.includes('checkin_repeat'));
 const edge = fs.readFileSync('infra/loadtest/checkin-edge.js', 'utf8');
 assert.ok(load.includes("failure() && !cancelled() && inputs.test == 'checkin.js' && hashFiles('loadtest-results/checkin.json') != ''"));
 assert.ok(load.includes('--summary-export=/results/checkin-edge.json'));

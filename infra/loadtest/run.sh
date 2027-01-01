@@ -43,4 +43,4 @@ docker run --rm -i --net=host --user "$(id -u):$(id -g)" -v "$REPORT_DIR:/result
   -e BURST_START_RATE="${BURST_START_RATE:-50}" -e BURST_RATE_1="${BURST_RATE_1:-100}" -e BURST_RATE_2="${BURST_RATE_2:-200}" -e BURST_RATE_3="${BURST_RATE_3:-250}" \
   -e THOUSANDS_MAX_VUS="${THOUSANDS_MAX_VUS:-1000}" -e THOUSANDS_RAMP="${THOUSANDS_RAMP:-2m}" -e THOUSANDS_HOLD="${THOUSANDS_HOLD:-3m}" \
   -e CHECKIN_RATE="${CHECKIN_RATE:-2}" -e CHECKIN_DURATION="${CHECKIN_DURATION:-2m}" \
-  "$IMAGE" run --summary-export="/results/${TEST%.js}.json" - < "$SCRIPT_DIR/$TEST"
+  "$IMAGE" run --summary-trend-stats='avg,min,med,max,p(90),p(95),p(99),count' --summary-export="/results/${TEST%.js}.json" - < "$SCRIPT_DIR/$TEST"

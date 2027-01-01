@@ -496,9 +496,10 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
     mask(managerInitialPassword); mask(managerFinalPassword); mask(manager.token);
 
     const gateRace = env.E2E_FIXTURE_PROFILE === 'gate-race';
+    const scanSet = gateRace || (loadTestProfile && env.E2E_LOAD_SCANS === 'true');
     const issued = (await api('POST', '/api/v1/admin/manager-tickets/complimentary', {
       token: manager.token,
-      body: { eventId, ticketTypeId, quantity: gateRace ? 5 : 2, attendeeName: 'Enterprise E2E', attendeeEmail: checkoutEmail,
+      body: { eventId, ticketTypeId, quantity: scanSet ? 5 : 2, attendeeName: 'Enterprise E2E', attendeeEmail: checkoutEmail,
         attendeePhone: '+919999999999', idempotencyKey: crypto.randomUUID() },
     })).json || {};
     const tickets = issued.tickets || [];
@@ -516,9 +517,10 @@ async function provision({ baseUrl, env = process.env, log = console.log, mask =
       return decodeQrDataUri(view.qrDataUri);
     }
     secret('E2E_QR_TOKEN', await qrFor(tickets[1]));
-    if (gateRace) {
+    if (scanSet) {
       if (tickets.length !== 5) throw new ProvisionError('Expected five disposable tickets');
       const extra = await Promise.all(tickets.slice(2).map(qrFor));
+      if (new Set([out.E2E_QR_TOKEN, ...extra]).size !== 4) throw new ProvisionError('Scanner fixtures must be distinct');
       extra.forEach(value => mask(value));
       secret('E2E_RACE_CODES', JSON.stringify(extra));
     }

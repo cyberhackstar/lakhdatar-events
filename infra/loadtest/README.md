@@ -33,6 +33,14 @@ This wrapper applies to the standalone scenario. Suite jobs retain their own orc
 The 1% request failure and 800/1500 ms p95/p99 targets still apply. Severe errors or
 latency stop the test early. A stopped run cannot count as qualification.
 
+### Verifying gate admission
+
+The automated scanner run rotates four distinct credentials from the same disposable order.
+A fifth ticket stays separate for PDF tests. Each code must produce exactly one admission.
+The full run still needs p95 below 500 ms and p99 below 1,000 ms. The summary also separates
+first use and repeat durations and counts scans at or above 500 ms. Four admissions are a
+functional check. Measure a large crowd separately on the venue network.
+
 ### Reading a failed scanner test
 
 When a standalone `checkin.js` run fails after writing its summary, the same GitHub runner
