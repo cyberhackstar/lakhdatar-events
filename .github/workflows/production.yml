@@ -96,7 +96,7 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
       - name: Install Cosign for immutable image verification
-        uses: sigstore/cosign-installer@v4.1.2
+        uses: sigstore/cosign-installer@v4.1.4
       - name: Verify signed container images
         env:
           OWNER: ${{ github.repository_owner }}
