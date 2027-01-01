@@ -25,6 +25,11 @@ loopback and the public staging hostname. No scanner identities or tickets enter
 The same job connects as the dedicated staging finance reader. It verifies the role and runs
 the financial invariants inside a read-only transaction. The report counts failed attempts
 separately from distinct payments on hold. Any missing check or hard violation fails the job.
+The INFO counts split old pending payments by order state in the same database snapshot.
+Closed orders are separated by whether a provider order reference exists. Provider, payment
+reference, reconciliation, sale and ticket counts overlap these groups. Multiple tickets count
+once per checkout. A closed reservation or missing local reference cannot prove that a payment
+failed. Keep the original warnings and investigate against the provider before taking action.
 Review warnings alongside the provider statement. Production still requires signed evidence,
 a recovery drill and the relevant reviews.
 
