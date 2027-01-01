@@ -75,3 +75,34 @@ test('historical rejection review is read-only, redacted and never passes a fail
     assert.equal((await attempt(...args)).paths.length,3);
   }
 });
+test('delayed receipts use the exact run and leave fresh checkout checks separate', async () => {
+  for (const historical of [true,false]) {
+    const calls=[];
+    const next=reader();
+    await inspect(run,async path=>{calls.push(path);return next();},undefined,historical);
+    assert.equal(calls.at(-1), 'admin/qualification/razorpay/' + (historical ? 'history/'+run+'/' : '') + 'uuid');
+  }
+});
+test('historical settlement requires one signed credit with one payment across attempts', async () => {
+  const failed = {...refund, status:'FAILED',refundId:'old',providerStatus:'RZP_INVALID_INPUT'};
+  const inspectPrior = async (other, refunded=true, historical=true) => {
+    const next = reader({refunded});
+    return inspect(run, async path => {
+      const data = await next();
+      if (path.startsWith('finance/refunds')) {data.total++; data.items.push(other);}
+      return data;
+    }, undefined, historical);
+  };
+  await inspectPrior(failed);
+  await assert.rejects(inspectPrior(failed,true,false));
+  await assert.rejects(inspectPrior(failed,false));
+  for(const change of [{paymentId:'other'},{orderNumber:'wrong'},{refundId:'refund'},{status:'COMPLETED'},{amountMinor:1}])
+    await assert.rejects(inspectPrior({...failed,...change}));
+});
+test('the staging API client rejects redirects and never repeats a failed POST', async t => {
+  const fetch = t.mock.method(globalThis,'fetch', async () => { throw Error('no response'); });
+  const client=require('../support/provision').makeClient('https://staging-events.neelastack.com',()=>{});
+  await assert.rejects(client.api('POST','/api/v1/example',{retrySafe:true}));
+  assert.equal(fetch.mock.callCount(),1);
+  assert.equal(fetch.mock.calls[0].arguments[1].redirect,'error');
+});

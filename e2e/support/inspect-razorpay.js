@@ -6,7 +6,8 @@ const allowed = new Set(['REQUESTED','PROCESSING','COMPLETED','PENDING','PROCESS
     'RZP_ACCESS_DENIED','RZP_ALREADY_REFUNDED','RZP_DISABLED','RZP_DISPUTED',
     'RZP_DUPLICATE_RECEIPT','RZP_INVALID_AMOUNT','RZP_INVALID_INPUT','RZP_INVALID_KEY',
     'RZP_KEY_CONFLICT','RZP_LOW_BALANCE','RZP_NOT_CAPTURED','RZP_REJECTED',
-    'RZP_UNSUPPORTED']);
+    'RZP_INVALID_PAYMENT','RZP_INVALID_RECEIPT','RZP_INVALID_SPEED','RZP_INVALID_NOTES',
+    'RZP_EXTRA_FIELD','RZP_UNSUPPORTED']);
 function status(value) {
   const code = typeof value === 'string' ? value.toUpperCase() : '';
   return allowed.has(code) ? code : 'UNKNOWN';
@@ -49,7 +50,6 @@ async function reviewRejected(run, refunds, entries, read) {
     output[key] = result[key];
   }
   console.log('RZ_REJECTED_REVIEW ' + JSON.stringify(output));
-  return output;
 }
 
 async function snapshot(run, read) {
@@ -97,7 +97,8 @@ async function inspect(run, read, onMatch = () => {}, historical = false) {
   const orders = await read('admin/events/' + event.id + '/orders?page=0&size=50&q=' + encodeURIComponent(r.orderNumber));
   const selected = (orders.items || orders.rows).filter(o => o.orderNumber === r.orderNumber);
   assert.ok(selected.length === 1 && selected[0].orderId);
-  const receipt = await read('admin/qualification/razorpay/' + selected[0].orderId);
+  const endpoint = historical ? 'history/' + run + '/' : '';
+  const receipt = await read('admin/qualification/razorpay/' + endpoint + selected[0].orderId);
   if (entries.some(e => e.entryType === 'SALE' && e.amountMinor === r.amountMinor &&
       e.paymentId === r.paymentId && e.orderNumber === r.orderNumber && e.currency === r.currency)) onMatch();
   const captured = receipt.captured === true;
@@ -125,4 +126,4 @@ if (require.main === module) main(process.env).catch(() => {
   console.error('Razorpay inspection failed or incomplete. Sensitive details suppressed.');
   process.exitCode = 1;
 });
-module.exports = {inspect, history, snapshot, reviewRejected};
+module.exports = {inspect, history};

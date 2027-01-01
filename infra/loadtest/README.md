@@ -9,7 +9,7 @@ These tests are intended for a staging environment or a dedicated load-test even
 - `thousands.js`: controlled 1,000-concurrent-user public-read qualification profile; staging/dedicated load-test only.
 - `checkout.js`: provider-order provisioning under controlled, disposable inventory.
 - `checkout-idempotency.js`: repeated concurrent requests using the same idempotency key; validates deterministic duplicate handling.
-- `checkin.js`: requires exactly one admission per fresh QR credential. Subsequent scans must report ALREADY_USED. Automatic provisioning supplies one QR for replay contention. This does not measure unique crowd throughput.
+- `checkin.js`: requires exactly one admission per fresh QR credential. Subsequent scans must report ALREADY_USED. Automatic provisioning rotates four distinct codes and measures repeated scans.
 - `ticket-pdf.js`: authenticated ticket PDF generation/download pressure.
 - `operations.js`: authenticated event operations, admin health and finance reads.
 
@@ -22,7 +22,11 @@ In Staging Load Test, select `staging-review` for a read-only check. The job che
 policy pages, counts privileged accounts without MFA enrollment and checks whether two admins
 have enrolled. It compares 30 GET and 30 synthetic POST requests per path on the VM via
 loopback and the public staging hostname. No scanner identities or tickets enter this comparison.
-These observations do not replace the signed evidence, the recovery drill or a venue measurement.
+The same job connects as the dedicated staging finance reader. It verifies the role and runs
+the financial invariants inside a read-only transaction. The report counts failed attempts
+separately from distinct payments on hold. Any missing check or hard violation fails the job.
+Review warnings alongside the provider statement. Production still requires signed evidence,
+a recovery drill and the relevant reviews.
 
 For standalone `thousands.js`, the runner now checks all five container health states,
 at least 2 GiB available memory and 4 GiB of free root disk, CPU below 65% and one-minute

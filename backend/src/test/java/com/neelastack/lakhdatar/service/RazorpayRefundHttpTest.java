@@ -77,6 +77,29 @@ class RazorpayRefundHttpTest {
         for (var code : RazorpayService.Rejection.values()) assertTrue(code.name().length() <= 32);
     }
 
+    @Test void reportsOnlyKnownValidationFieldsAndPreservesHolds() {
+        httpStatus = 400;
+        for (String[] mapping : new String[][] {
+                {"payment_id", "RZP_INVALID_PAYMENT"}, {"speed", "RZP_INVALID_SPEED"},
+                {"receipt", "RZP_INVALID_RECEIPT"}, {"notes.private", "RZP_INVALID_NOTES"},
+                {"amount", "RZP_INVALID_AMOUNT"}, {"private", "RZP_INVALID_INPUT"}}) {
+            response = """
+                    {"error":{"field":"%s","description":"Invalid input private-reference","metadata":{"secret":"private"}}}
+                    """.formatted(mapping[0]);
+            var failure = assertThrows(RazorpayService.RefundRejected.class, this::submit);
+            assertEquals(mapping[1], failure.code());
+            assertFalse(failure.getMessage().contains("private"));
+        }
+        response = """
+                {"error":{"field":"receipt","description":"Duplicate receipt found"}}
+                """;
+        assertEquals("RZP_DUPLICATE_RECEIPT", assertThrows(RazorpayService.RefundRejected.class, this::submit).code());
+        response = """
+                {"error":{"field":"notes","description":"Operation is in progress"}}
+                """;
+        assertEquals("PAYMENT_PROVIDER_UNAVAILABLE", assertThrows(ApiException.class, this::submit).code());
+    }
+
     @Test void retryableFailuresKeepTheOriginalOperationAndDoNotReclassifyOtherEndpoints() {
         response = """
                 {"error":{"description":"Another payment operation is in progress."}}
