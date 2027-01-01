@@ -93,7 +93,7 @@ jobs:
             --summary-export=/results/checkin-edge.json - < infra/loadtest/checkin-edge.js
       - name: Upload k6 summaries
         if: always() && inputs.test != 'staging-review'
-        uses: actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: lakhdatar-k6-${{ github.run_id }}
           path: loadtest-results/*.json

@@ -54,7 +54,7 @@ jobs:
           [[ "$NODE_COUNT" == 2 ]] || { echo 'This HA promotion workflow deploys exactly HOST_A and HOST_B; HA_NODE_COUNT must be 2'; exit 1; }
           PRODUCTION_TOPOLOGY="$TOPOLOGY" HA_NODE_COUNT="$NODE_COUNT" DB_EXTERNAL_HOST="$DB_HOST" REDIS_EXTERNAL_HOST="$REDIS_HOST" HA_INGRESS_HEALTH_URL="$INGRESS_HEALTH_URL" bash infra/ha/verify-enterprise-ha.sh
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v4.1.2
+        uses: sigstore/cosign-installer@v4.1.4
       - name: Authenticate release runner to GHCR
         env:
           GHCR_TOKEN: ${{ github.token }}
