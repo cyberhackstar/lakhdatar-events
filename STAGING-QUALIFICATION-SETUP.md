@@ -61,16 +61,16 @@ The report checks provider-confirmed order state, exactly one paid ticket, custo
 
 ## Razorpay staging checkout and delayed refunds
 
-Run **Staging Razorpay Payment Flow** on `main`. Choose the input carefully.
+Run **Staging Razorpay Payment Flow** on `main`. Choose one mode. A blank form fails before sign-in.
 
-| Goal | `inspect_run` | What runs |
-| --- | --- | --- |
-| Verify a new sandbox purchase | Leave blank | A disposable ₹100 test checkout, ticket and email checks, one refund request, reconciliation and cleanup |
-| Recheck a previous purchase | Enter the original run ID and attempt, for example `123456789-1` | Admin sign-in and read-only checks of the original event, payment, refund, ledger and webhook receipts |
+| Goal | `inspect_run` | `new_test_checkout` | What runs |
+| --- | --- | --- | --- |
+| Verify a new sandbox purchase | Leave blank | Checked | A disposable ₹100 test checkout, ticket and email checks, one refund request, reconciliation and cleanup |
+| Recheck a previous purchase | Enter the original run ID and attempt, for example `123456789-1` | Unchecked | Admin sign-in and read-only checks of the original event, payment, refund, ledger and webhook receipts |
 
-If the original job reached `single_refund`, copy the suffix after `rzptest-` from its provisioning line. Use **Run workflow** with that suffix. Rerunning the original blank-input job creates another test order.
+If the original job reached `single_refund`, copy the suffix after `rzptest-` from its provisioning line. Use **Run workflow** with that suffix. The workflow blocks a rerun of a new checkout. Never open a second checkout to inspect the first one.
 
-The inspection requires one completed refund, a matching ₹100 sale and −₹100 refund in INR, and processed signed capture and refund events. A successful inspection covers the refund evidence only. Check ticket and email delivery in the original run.
+The inspection requires one completed refund, a matching ₹100 sale and −₹100 refund in INR, and processed signed capture and refund events. New checkouts require one request and receipts within an hour. A historical inspection matches the exact run, order and provider refund, and can retain earlier failed attempts for the same payment. A successful inspection covers the refund evidence only. Check ticket and email delivery in the original run.
 
 If inspection matches a sale but reconciliation fails, `RZ_RECOVERY` summarizes the retry state and matching provider HTTP failures. It runs on the isolated staging host with the same pinned host verification used for staging load checks. Only recent disposable orders are eligible. Missing logs or zero recorded HTTP errors cannot establish success. The diagnostic never submits a refund or changes the inspection result.
 
