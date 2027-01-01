@@ -18,23 +18,65 @@ class GuardTests(unittest.TestCase):
         finance = runpy.run_path(str(ROOT / 'infra/loadtest/staging-finance.py'))
         sql = finance['GUARD']
         self.assertIn('BEGIN READ ONLY', sql)
+        self.assertIn('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ', sql)
         self.assertIn("current_user='readiness_readonly'", sql)
         self.assertIn("current_database()='lakhdatar_staging'", sql)
         self.assertIn('has_table_privilege', sql)
         rules = finance['RULES'].read_text()
-        checks = re.findall(r"'([a-z_]+)'(?: AS check_name)?,\s*'(FAIL|WARN)'", rules + finance['FINISH'])
+        checks = re.findall(r"'([a-z_]+)'(?: AS check_name)?,\s*'(FAIL|WARN|INFO)'", rules + finance['FINISH'])
         rows = ['role_ok'] + [f'{name}|{severity}|0' for name, severity in checks]
         def report(lines):
             return finance['summary'](rules, '\n'.join(lines))
         results = report(rows)
         self.assertEqual(len(results['FAIL']), 10)
         self.assertEqual(results['WARN']['distinct_held_payments'], 0)
-        changed = [x.replace('distinct_held_payments|WARN|0','distinct_held_payments|WARN|1') for x in rows]
+        changed = [x.replace('distinct_held_payments|WARN|0', 'distinct_held_payments|WARN|1')
+                    .replace('refunds_needing_manual_review|WARN|0', 'refunds_needing_manual_review|WARN|2')
+                   for x in rows]
         self.assertEqual(report(changed)['WARN']['distinct_held_payments'], 1)
+        for field in ['closed_with_ref', 'has_ticket', 'distinct_stale_refund_payments',
+                      'stale_pending_payments', 'distinct_held_payments']:
+            with self.assertRaises(ValueError):
+                report([x[:-1]+'1' if x.startswith(field+'|') else x for x in rows])
         for invalid in [[], ['unsafe_role'], rows[1:], rows[:-1], rows+[rows[2]], rows[:-1]+[rows[1]],
                         rows[:-1]+['unexpected|WARN|1'], rows[:-1]+['distinct_held_payments|WARN|private']]:
             with self.assertRaises(ValueError):
                 report(invalid)
+
+    def test_stale_payment_buckets_count_each_checkout_once(self):
+        import runpy
+        import sqlite3
+        from contextlib import closing
+        finance = runpy.run_path(str(ROOT / 'infra/loadtest/staging-finance.py'))
+        # Use integer hours for the local fixture. Only the PostgreSQL clock expression changes.
+        query = finance['BREAKDOWN'].replace('now() - make_interval(hours => :stale_hours)', '100 - 24')
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript("""
+              CREATE TABLE orders(id, status);
+              CREATE TABLE payments(id, order_id, provider, provider_order_id, provider_payment_id,
+                                    last_reconciled_at, status, created_at);
+              CREATE TABLE tickets(order_id);
+              CREATE TABLE financial_ledger_entries(payment_id,entry_type);
+              CREATE TABLE refunds(payment_id,status,created_at);
+              INSERT INTO orders VALUES (1,'EXPIRED'),(2,'CANCELLED'),(3,'AWAITING_PAYMENT'),(4,'CONFIRMED');
+              INSERT INTO payments VALUES
+                (1,1,'CASHFREE',NULL,NULL,NULL,'CREATED',75),
+                (2,2,'RAZORPAY','order',NULL,80,'PENDING',70),
+                (3,3,'CASHFREE','order',NULL,80,'PAYMENT_INITIATED',70),
+                (4,4,'RAZORPAY','order','payment',80,'PENDING',70),
+                (5,5,'CASHFREE',NULL,NULL,NULL,'CREATED',70),
+                (6,3,'CASHFREE',NULL,NULL,NULL,'PENDING',76),
+                (7,3,'CASHFREE',NULL,NULL,NULL,'COMPLETED',70);
+              INSERT INTO tickets VALUES (4),(4),(6);
+              INSERT INTO financial_ledger_entries VALUES (3,'REFUND'),(4,'SALE'),(4,'SALE');
+              INSERT INTO refunds VALUES (8,'FAILED',70),(8,'FAILED',72),(9,'COMPLETED',70),(10,'REQUESTED',76);
+            """)
+            rows = [row for stmt in query.split(';') if stmt.strip() for row in db.execute(stmt)]
+        self.assertTrue(all(level == 'INFO' for name, level, count in rows))
+        self.assertEqual({name:count for name, _, count in rows}, dict(
+            closed_with_ref=1, closed_without_ref=1, open=1, confirmed=1, unknown=1,
+            cashfree=3, razorpay=2, has_payment_ref=1, no_reconciliation_attempt=2,
+            has_sale=1, has_ticket=1, distinct_stale_refund_payments=1))
 
     def test_capacity_limits(self):
         for start in [True, False]:
