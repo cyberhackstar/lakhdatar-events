@@ -37,7 +37,17 @@ if [[ "$1" == 'staging-review' ]]; then
       result=1
     fi
   done
-  host_sample review 120
+  host_sample review 120 || result=1
+  # Use the dedicated staging role directly. No fallback to the application user.
+  if ! python3 infra/loadtest/staging-finance.py query |
+      timeout 45 ssh -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 \
+        -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" \
+        "ubuntu@${STAGING_DEPLOY_HOST#ubuntu@}" \
+        'docker exec -i lakhdatar-staging-postgres psql -X -qAtw -U readiness_readonly -d lakhdatar_staging -v ON_ERROR_STOP=1 -v stale_hours=24' \
+        2>"$tmp/finance-errors" | python3 infra/loadtest/staging-finance.py report; then
+    echo 'Staging finance preflight failed. Check read-only role access and invariant counts.'
+    result=1
+  fi
   exit "$result"
 fi
 

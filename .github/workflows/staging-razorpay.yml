@@ -3,14 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       inspect_run:
-        description: 'Prior run ID-attempt, read-only by default. Blank starts a new test checkout.'
+        description: 'Prior run ID-attempt for read-only inspection'
         type: string
         required: false
-      recover_reviewed_test:
-        description: 'One reviewed INR 100 sandbox retry for 52798325409-1 only. Also enter that run above.'
-        required: true
+      new_test_checkout:
+        description: 'Start a new disposable test payment only when no prior run is entered'
         type: boolean
         default: false
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -23,30 +23,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
-      - uses: actions/checkout@v7
-      - name: Require the exact reviewed sandbox run for recovery
-        if: inputs.recover_reviewed_test
+      - name: Choose exactly one mode
         env:
           INSPECT_RUN: ${{ inputs.inspect_run }}
-        run: test "$INSPECT_RUN" = '52798325409-1' && test "$GITHUB_RUN_ATTEMPT" = '1'
+          NEW_CHECKOUT: ${{ inputs.new_test_checkout }}
+        run: |
+          set -euo pipefail
+          if [[ "$NEW_CHECKOUT" == true ]]; then
+            [[ -z "$INSPECT_RUN" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          else
+            [[ "$INSPECT_RUN" =~ ^[1-9][0-9]{0,18}-[1-9][0-9]{0,5}$ ]]
+          fi
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: e2e/package-lock.json
-      - name: Recover a previously reviewed test sale once and verify settlement
-        if: inputs.recover_reviewed_test
-        working-directory: e2e
-        env:
-          E2E_ENV: staging
-          E2E_BASE_URL: https://staging-events.neelastack.com
-          E2E_STAGING_PROVISIONING_CONFIG: ${{ secrets.E2E_STAGING_PROVISIONING_CONFIG }}
-          INSPECT_RUN: ${{ inputs.inspect_run }}
-          RECOVER_REVIEWED_TEST: ${{ inputs.recover_reviewed_test }}
-        run: node support/recover-razorpay-test.js
       - name: Inspect an existing staging refund
         id: inspect
-        if: inputs.inspect_run != '' && !inputs.recover_reviewed_test
+        if: inputs.inspect_run != ''
         working-directory: e2e
         env:
           E2E_ENV: staging
@@ -75,11 +71,11 @@ jobs:
           ssh -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" \
             "ubuntu@${STAGING_DEPLOY_HOST#ubuntu@}" "python3 - $INSPECT_RUN" < infra/diagnostics/razorpay_refund.py
-      - if: inputs.inspect_run == '' && !inputs.recover_reviewed_test
+      - if: inputs.new_test_checkout && inputs.inspect_run == ''
         working-directory: e2e
         run: npm ci && npm run playwright -- install --with-deps chromium
       - name: Verify a disposable Razorpay test checkout
-        if: inputs.inspect_run == '' && !inputs.recover_reviewed_test
+        if: inputs.new_test_checkout && inputs.inspect_run == ''
         working-directory: e2e
         env:
           CI: "true"

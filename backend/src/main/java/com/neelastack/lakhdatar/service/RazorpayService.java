@@ -191,6 +191,8 @@ public class RazorpayService {
         RZP_ACCESS_DENIED, RZP_ALREADY_REFUNDED, RZP_DISABLED,
         RZP_DISPUTED, RZP_DUPLICATE_RECEIPT, RZP_INVALID_AMOUNT,
         RZP_INVALID_INPUT, RZP_INVALID_KEY, RZP_KEY_CONFLICT,
+        RZP_INVALID_NOTES, RZP_INVALID_RECEIPT, RZP_INVALID_SPEED, RZP_INVALID_PAYMENT,
+        RZP_EXTRA_FIELD,
         RZP_LOW_BALANCE, RZP_NOT_CAPTURED, RZP_REJECTED,
         RZP_UNSUPPORTED
     }
@@ -205,8 +207,10 @@ public class RazorpayService {
         if (status == 401 || status == 403) return Rejection.RZP_ACCESS_DENIED;
         if (status != 400 && status != 409 && status != 422) return null;
         String detail = "";
+        String field = "";
         try {
             JsonNode error = objectMapper.readTree(body).path("error");
+            field = error.path("field").asText("").trim().toLowerCase(Locale.ROOT);
             detail = (error.path("description").asText("") + " " + error.path("reason").asText(""))
                     .toLowerCase(Locale.ROOT).replace('_', ' ');
         } catch (java.io.IOException ignored) {
@@ -228,6 +232,16 @@ public class RazorpayService {
         if (detail.contains("duplicate receipt")) return Rejection.RZP_DUPLICATE_RECEIPT;
         if (detail.contains("idempotency")) return Rejection.RZP_INVALID_KEY;
         if (detail.contains("captured") && !detail.contains("amount")) return Rejection.RZP_NOT_CAPTURED;
+        // Preserve actionable validation context without retaining free text, metadata or values.
+        if (field.equals("amount")) return Rejection.RZP_INVALID_AMOUNT;
+        if (field.equals("payment_id")) return Rejection.RZP_INVALID_PAYMENT;
+        if (field.equals("speed")) return Rejection.RZP_INVALID_SPEED;
+        if (field.equals("receipt")) return Rejection.RZP_INVALID_RECEIPT;
+        if (field.equals("notes") || field.startsWith("notes.") || field.startsWith("notes["))
+            return Rejection.RZP_INVALID_NOTES;
+        if (detail.contains("not required") && detail.contains("sent")) return Rejection.RZP_EXTRA_FIELD;
+        if (detail.contains("notes validation")) return Rejection.RZP_INVALID_NOTES;
+        if (detail.contains("selected speed is invalid")) return Rejection.RZP_INVALID_SPEED;
         if (detail.contains("amount")) return Rejection.RZP_INVALID_AMOUNT;
         if (detail.contains("validation") || detail.contains("invalid") || detail.contains("not required"))
             return Rejection.RZP_INVALID_INPUT;

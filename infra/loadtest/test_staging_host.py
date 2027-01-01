@@ -12,6 +12,30 @@ GOOD = dict(healthy=True, availableMiB=4096, freeGiB=15, cpu=10, loadPerCore=0.4
 
 
 class GuardTests(unittest.TestCase):
+    def test_finance_is_read_only_and_rejects_missing_or_untrusted_rows(self):
+        import runpy
+        import re
+        finance = runpy.run_path(str(ROOT / 'infra/loadtest/staging-finance.py'))
+        sql = finance['GUARD']
+        self.assertIn('BEGIN READ ONLY', sql)
+        self.assertIn("current_user='readiness_readonly'", sql)
+        self.assertIn("current_database()='lakhdatar_staging'", sql)
+        self.assertIn('has_table_privilege', sql)
+        rules = finance['RULES'].read_text()
+        checks = re.findall(r"'([a-z_]+)'(?: AS check_name)?,\s*'(FAIL|WARN)'", rules + finance['FINISH'])
+        rows = ['role_ok'] + [f'{name}|{severity}|0' for name, severity in checks]
+        def report(lines):
+            return finance['summary'](rules, '\n'.join(lines))
+        results = report(rows)
+        self.assertEqual(len(results['FAIL']), 10)
+        self.assertEqual(results['WARN']['distinct_held_payments'], 0)
+        changed = [x.replace('distinct_held_payments|WARN|0','distinct_held_payments|WARN|1') for x in rows]
+        self.assertEqual(report(changed)['WARN']['distinct_held_payments'], 1)
+        for invalid in [[], ['unsafe_role'], rows[1:], rows[:-1], rows+[rows[2]], rows[:-1]+[rows[1]],
+                        rows[:-1]+['unexpected|WARN|1'], rows[:-1]+['distinct_held_payments|WARN|private']]:
+            with self.assertRaises(ValueError):
+                report(invalid)
+
     def test_capacity_limits(self):
         for start in [True, False]:
             self.assertTrue(acceptable(GOOD, preflight=start))
